@@ -24,5 +24,8 @@ on_chroot << EOF
     #                        recommends it. In stage3-dash-dev.
     # Recommends are only pulled in at install time, so apt won't put these back on upgrade.
     apt purge mesa-vulkan-drivers iso-codes sq rpi-eeprom ssh-import-id -y
-    apt autoremove --purge -y
+    # By default autoremove also keeps anything an installed package merely Suggests, which
+    # would keep full Perl (suggested by debconf, adduser, perl-base) and binutils (suggested by
+    # python3.13) after rpi-eeprom goes. Only Depends and Recommends count here.
+    apt autoremove --purge -y -o APT::AutoRemove::SuggestsImportant=false
 EOF
