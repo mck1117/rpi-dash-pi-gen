@@ -4,19 +4,25 @@
 # Puts a writable overlay over the read-only root partition, mounts the data partition, then
 # execs /sbin/init inside the overlay.
 #
-#   /                  overlay: the root partition, plus a tmpfs on top for every change made
-#                      since boot. Nothing written to / survives a reboot...
+#   /                  overlay: the root partition, plus an upper layer holding every change.
+#                      Normally that's a tmpfs, so nothing written to / survives a reboot...
 #   /data              ...except on the data partition (ext4, read-write; dash.data= on the
 #                      kernel command line),
 #   /etc/dash-persist  and the paths listed there, bind-mounted from /data/state/<same path>.
 #                      Seeded from the image the first time, so they start as the image has them.
 #   /overlay/ro        The root partition as built, read-only.
-#   /overlay/rw/upper  What has changed on / since boot.
+#   /overlay/rw/upper  What has changed on /.
+#
+# Dev mode (dash.dev=1 on the kernel command line; dash-dev turns it on and off): the upper
+# layer is /data/overlay/<build id>/ instead of a tmpfs, so everything written to / persists,
+# like apt installs. The build id (/etc/dash-build-id) is unique per image, so a newly flashed
+# or updated image starts with an empty dev layer rather than files from another image
+# shadowing its own.
 #
 # Nothing here may stop the boot: an error that kills PID 1 is a kernel panic. Without the data
-# partition, the overlay still comes up and nothing persists; if the overlay itself fails,
-# systemd starts on the bare read-only root. Either way it's logged to the kernel log
-# ("dash-init:" in dmesg / journalctl -k). To boot without dash-init at all, take the
+# partition, the overlay still comes up and nothing persists (dev mode included); if the overlay
+# itself fails, systemd starts on the bare read-only root. Either way it's logged to the kernel
+# log ("dash-init:" in dmesg / journalctl -k). To boot without dash-init at all, take the
 # "init=... dash.data=..." part out of cmdline.txt (the boot partition is FAT, readable
 # anywhere), and "ro" with it.
 
@@ -42,30 +48,17 @@ mount -t proc proc /proc || boot_plain "can't mount /proc"
 mount -t sysfs sysfs /sys || boot_plain "can't mount /sys"
 
 DATA_SPEC=
+DEV=
 for arg in $(cat /proc/cmdline); do
 	case "$arg" in
 	dash.data=*) DATA_SPEC="${arg#dash.data=}" ;;
+	dash.dev=1) DEV=1 ;;
 	esac
 done
 
-# --- The overlay ---------------------------------------------------------------------------
-
-modprobe overlay || boot_plain "can't load the overlay module"
-# Upper layer in RAM, capped at half of it; it only uses what's actually written
-mount -t tmpfs -o mode=0755,size=50% dash-rw /overlay/rw || boot_plain "can't mount the tmpfs"
-mkdir /overlay/rw/upper /overlay/rw/work
-# The lower layer is a plain bind of /: just the root filesystem, without /proc, /sys, /dev
-mount --bind / /overlay/ro || boot_plain "can't bind the root"
-if ! mount -t overlay dash-root \
-	-o lowerdir=/overlay/ro,upperdir=/overlay/rw/upper,workdir=/overlay/rw/work "${NEW}"; then
-	umount /overlay/ro /overlay/rw
-	boot_plain "can't mount the overlay"
-fi
-# Keep both visible under the new root (the overlay itself doesn't need these mounts)
-mount --move /overlay/ro "${NEW}/overlay/ro"
-mount --move /overlay/rw "${NEW}/overlay/rw"
-
 # --- The data partition ----------------------------------------------------------------------
+# Mounted on /data in the read-only root for now (dev mode's upper layer is on it), and moved
+# into the overlay once that's up.
 
 DATA_DEV=
 if [ -z "${DATA_SPEC}" ]; then
@@ -83,11 +76,51 @@ if [ -n "${DATA_DEV}" ]; then
 		log "e2fsck -p couldn't fix ${DATA_DEV}; running e2fsck -y"
 		e2fsck -y "${DATA_DEV}"
 	fi
-	if ! mount -t ext4 -o noatime "${DATA_DEV}" "${NEW}/data"; then
+	if ! mount -t ext4 -o noatime "${DATA_DEV}" /data; then
 		log "can't mount ${DATA_DEV} on /data: nothing will persist"
 		DATA_DEV=
 	fi
 fi
+
+# --- The overlay ---------------------------------------------------------------------------
+
+modprobe overlay || boot_plain "can't load the overlay module"
+
+# /overlay/rw holds the upper layer and overlayfs's work directory: the dev layer on /data, or
+# a tmpfs capped at half of RAM (it only uses what's actually written).
+RW=
+if [ -n "${DEV}" ]; then
+	if [ -z "${DATA_DEV}" ]; then
+		log "dev mode needs /data: using a tmpfs upper layer, nothing will persist"
+	else
+		BUILD_ID="$(tr -c 'A-Za-z0-9._\n-' '_' < /etc/dash-build-id 2> /dev/null)"
+		LAYER="/data/overlay/${BUILD_ID:-unknown}"
+		if mkdir -p "${LAYER}/upper" "${LAYER}/work" && mount --bind "${LAYER}" /overlay/rw; then
+			RW="${LAYER}"
+			log "dev mode: upper layer ${LAYER}"
+		else
+			log "can't set up the dev layer ${LAYER}: using a tmpfs upper layer"
+		fi
+	fi
+fi
+if [ -z "${RW}" ]; then
+	mount -t tmpfs -o mode=0755,size=50% dash-rw /overlay/rw || boot_plain "can't mount the tmpfs"
+	mkdir /overlay/rw/upper /overlay/rw/work
+fi
+
+# The lower layer is a plain bind of /: just the root filesystem, without /proc, /sys, /dev or
+# /data mounted in it
+mount --bind / /overlay/ro || boot_plain "can't bind the root"
+if ! mount -t overlay dash-root \
+	-o lowerdir=/overlay/ro,upperdir=/overlay/rw/upper,workdir=/overlay/rw/work "${NEW}"; then
+	umount /overlay/ro /overlay/rw
+	[ -n "${DATA_DEV}" ] && umount /data
+	boot_plain "can't mount the overlay"
+fi
+# Keep these visible under the new root (the overlay itself doesn't need these mounts)
+mount --move /overlay/ro "${NEW}/overlay/ro"
+mount --move /overlay/rw "${NEW}/overlay/rw"
+[ -n "${DATA_DEV}" ] && mount --move /data "${NEW}/data"
 
 # --- Persistent paths ----------------------------------------------------------------------
 

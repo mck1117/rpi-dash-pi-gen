@@ -1,0 +1,15 @@
+[Unit]
+Description=Wi-Fi access point: credentials and NetworkManager connection
+# Before NetworkManager, so it reads the connection and the Wi-Fi switch as they're meant to be,
+# with no reload. /data and the persisted NetworkManager paths are mounted by dash-init, before
+# systemd starts.
+Before=NetworkManager.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dash-wifi-ap
+
+[Install]
+WantedBy=multi-user.target

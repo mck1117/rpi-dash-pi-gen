@@ -35,6 +35,10 @@ This is the contract the dash software relies on:
 - **CAN interfaces** up: `can0` (MCP2515 on SPI) via systemd-networkd, and `slcan0` (the STM32
   bridge on `/dev/ttyAMA2`) via `slcan.service`.
 - **The DSI display** through DRM/KMS, as `/dev/dri/by-path/platform-gpu-card`.
+- **A Wi-Fi access point** on `wlan0` (NetworkManager, `10.42.0.1/24`, DHCP for clients): SSID
+  `raydash-` plus 4 random letters/digits (so neighbouring cars don't collide) and a random
+  8-letter password, made on first boot, both in `/data/wifi-ap.conf`
+  (`ssid=` and `psk=` lines, world readable), which the dash shows on its status page.
 - **The `pi` user.**
 - **Storage:** `/` resets to the image at every boot; `/data` and what's under `/home` persist
   (see below). Write anything meant to last under `/data` or in `/home/pi`.
@@ -52,8 +56,9 @@ overlay of the read-only root partition with a tmpfs on top, mounts the data par
 (`dash.data=` in `cmdline.txt`) on `/data`, bind-mounts the paths listed in `/etc/dash-persist`
 from `/data/state/<same path>`, then starts systemd. So:
 
-- **Everything written to `/` is in RAM and gone at reboot,** except the persisted paths. A
-  power cut can't damage the root partition: nothing ever writes to it.
+- **Everything written to `/` is in RAM and gone at reboot,** except the persisted paths (and
+  except in dev mode, below). A power cut can't damage the root partition: nothing ever writes
+  to it.
 - **Persisted** (`/etc/dash-persist`): the machine ID, the saved clock, chrony's drift, Bluetooth
   pairings, NetworkManager's connections and state, SSH host keys, the journal (capped at 64MB),
   and `/home` (the dash checkout, its config and logs). Each is copied from the image the first
@@ -65,8 +70,26 @@ from `/data/state/<same path>`, then starts systemd. So:
   Either way it says why in the kernel log (`journalctl -k | grep dash-init`). To boot without
   `dash-init` at all, remove `ro init=... dash.data=...` from `cmdline.txt` on the boot partition.
 
-Dev mode (a persistent overlay, for installing packages that survive a reboot) and A/B updates
-build on this; neither exists yet.
+### Dev mode
+
+For working on a Pi without reflashing: `sudo dash-dev on`, then reboot. The overlay's upper
+layer is then `/data/overlay/<build id>/` instead of a tmpfs, so everything written to `/`
+persists: `apt install`, `apply-on-pi.sh`, edited config. `sudo dash-dev off` (and a reboot)
+goes back to the image as built; the layer stays on `/data` for next time.
+
+- `dash-dev` alone shows the mode now and from the next boot, this image's build id, and the
+  dev layers with their sizes. `sudo dash-dev prune` deletes the layers not in use.
+- **The build id** (`/etc/dash-build-id`, written by `export-image/04-dash-build-id`) is unique
+  per build and per image (`-dash` and `-dash-dev` differ). After flashing or updating, dev mode
+  starts from an empty layer: files from a layer made over another image would shadow the new
+  image's. Reinstall what you need, or keep it in the image.
+- **The boot partition isn't layered.** A kernel or firmware package installed in dev mode
+  writes `/boot/firmware` for real, while the kernel's modules land in the dev layer; with dev
+  mode off again the kernel boots without its modules. Reflash instead.
+- `dash-init` logs the dev layer it uses (`journalctl -k | grep dash-init`); without `/data`,
+  dev mode falls back to the tmpfs.
+
+A/B updates build on all this; they don't exist yet.
 
 ## Where things are
 
@@ -81,7 +104,8 @@ build on this; neither exists yet.
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 | `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |
-| `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, and what moves to `/data` with them: SSH host keys, the persistent journal's cap |
+| `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, `dash-dev`, and what moves to `/data` with them: SSH host keys, the persistent journal |
+| `stage2-dash-hw/09-wifi-ap` | The Wi-Fi access point: `dash-wifi-ap` makes `/data/wifi-ap.conf` once and NetworkManager's connection from it every boot, and turns NetworkManager's Wi-Fi on |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 | `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
 | `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |
@@ -96,6 +120,8 @@ Each file explains itself; the GPS step's `00-run.sh` has an overview of its fil
   `02-serial-gadget-tty` (a login console over the USB serial gadget, which needs peripheral
   mode) inert on this board; it's kept for hardware where peripheral mode works.
 - **Bluetooth is kept** (`disable-bt` commented out, `bluez` installed) for BLE TPMS sensors.
+- **Wi-Fi is the access point** (`disable-wifi` commented out). To change its password, edit
+  `/data/wifi-ap.conf` and reboot; delete it and reboot for a new random name and password.
 - **`config.txt` is the whole boot config,** copied from the car and commented where a setting
   is non-obvious (PCIe slot off for boot time, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
   RTC cell's charging line). Steps don't append to it.
@@ -147,9 +173,9 @@ sudo systemctl restart gpsd        # re-runs configure-gps first
 
 It runs the same step scripts the image build does, with the live system as the target (see the
 script's header). With the read-only root, what it changes lands in the overlay's tmpfs and lasts
-until the next reboot (unless it's under a persisted path), which suits trying things out: to
-keep a change, commit it here and reflash. Only the dash's own stages can be applied this way; the stock pi-gen stages
-would overwrite boot files such as `cmdline.txt`. The image stays the source of truth: commit
+until the next reboot (unless it's under a persisted path), which suits trying things out; in
+dev mode it persists. Only the dash's own stages can be applied this way; the stock pi-gen
+stages would overwrite boot files such as `cmdline.txt`. The image stays the source of truth: commit
 the change here, and the next image has it.
 
 ## Background

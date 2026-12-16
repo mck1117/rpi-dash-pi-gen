@@ -1,0 +1,84 @@
+#!/bin/sh
+#
+# dash-dev: dev mode, where everything written to / persists across reboots (apt installs,
+# apply-on-pi.sh, edited config), instead of resetting to the image at every boot.
+#
+#   dash-dev            Show the mode, this image's build id and the dev layers on /data
+#   dash-dev on         Turn dev mode on from the next boot (adds dash.dev=1 to cmdline.txt)
+#   dash-dev off        Turn it off from the next boot; the dev layer stays, for next time
+#   dash-dev prune      Delete the dev layers not in use (all of them, outside dev mode)
+#
+# In dev mode the overlay's upper layer is /data/overlay/<build id>/upper instead of a tmpfs
+# (see dash-init). Each image has its own build id, so after flashing or updating, dev mode
+# starts from an empty layer; the old one stays until pruned.
+#
+# Not layered: the boot partition. A kernel or firmware package installed in dev mode writes
+# /boot/firmware for real, while its modules land in the dev layer: turning dev mode off
+# afterwards leaves a kernel without its modules. Reflash rather than do that.
+
+set -eu
+
+CMDLINE=/boot/firmware/cmdline.txt
+LAYERS=/data/overlay
+
+die() { echo "dash-dev: $*" >&2; exit 1; }
+
+build_id() { cat /etc/dash-build-id 2> /dev/null || echo unknown; }
+
+# The layer this boot's overlay uses, if any: dash-init bind-mounts it on /overlay/rw, and
+# findmnt gives its path inside the data filesystem, which is mounted on /data
+layer_in_use() {
+	[ "$(findmnt -n -o FSTYPE /overlay/rw 2> /dev/null)" = ext4 ] || return 0
+	echo "/data$(findmnt -n -o FSROOT /overlay/rw)"
+}
+
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo dash-dev $*"; }
+
+case "${1:-status}" in
+status)
+	if grep -qw 'dash.dev=1' /proc/cmdline; then now=on; else now=off; fi
+	if grep -qw 'dash.dev=1' "${CMDLINE}"; then next=on; else next=off; fi
+	echo "dev mode:  ${now}$([ "${now}" = "${next}" ] || echo " (${next} from the next boot)")"
+	echo "build id:  $(build_id)"
+	in_use="$(layer_in_use)"
+	if [ -d "${LAYERS}" ] && [ -n "$(ls -A "${LAYERS}" 2> /dev/null)" ]; then
+		echo "dev layers on /data:"
+		for l in "${LAYERS}"/*; do
+			mark=
+			[ "${in_use}" = "${l}" ] && mark="  (in use)"
+			[ "$(basename "${l}")" = "$(build_id)" ] && [ -z "${mark}" ] && mark="  (this image)"
+			printf '  %-60s %8s%s\n' "$(basename "${l}")" "$(du -sh "${l}" 2> /dev/null | cut -f1)" "${mark}"
+		done
+	else
+		echo "dev layers on /data: none"
+	fi
+	;;
+on)
+	need_root on
+	grep -qw 'dash.dev=1' "${CMDLINE}" || sed -i 's/$/ dash.dev=1/' "${CMDLINE}"
+	echo "Dev mode on from the next boot (layer ${LAYERS}/$(build_id)). Reboot to switch."
+	;;
+off)
+	need_root off
+	sed -i 's/ *dash\.dev=1//g' "${CMDLINE}"
+	echo "Dev mode off from the next boot; the dev layer stays on /data. Reboot to switch."
+	;;
+prune)
+	need_root prune
+	in_use="$(layer_in_use)"
+	[ -d "${LAYERS}" ] || { echo "No dev layers."; exit 0; }
+	for l in "${LAYERS}"/*; do
+		[ -e "${l}" ] || continue
+		if [ "${l}" = "${in_use}" ]; then
+			echo "Keeping ${l} (in use)"
+		else
+			echo "Deleting ${l} ($(du -sh "${l}" | cut -f1))"
+			rm -rf "${l}"
+		fi
+	done
+	;;
+*)
+	sed -n '3,17s/^# \{0,1\}//p' "$0"
+	exit 1
+	;;
+esac

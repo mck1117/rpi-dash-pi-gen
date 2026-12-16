@@ -1,0 +1,84 @@
+#!/bin/bash -e
+
+# Creates the Wi-Fi access point's credentials once, and NetworkManager's connection from them at
+# every boot. See stage2-dash-hw/09-wifi-ap/01-run.sh in cm5-dash-os.
+
+# The SSID is this plus 4 random characters, so two dashes in the same paddock don't both
+# broadcast the same network.
+SSID_PREFIX=raydash-
+CREDENTIALS=/data/wifi-ap.conf
+CONNECTION=/etc/NetworkManager/system-connections/dash-ap.nmconnection
+NM_STATE=/var/lib/NetworkManager/NetworkManager.state
+
+if [ ! -s "$CREDENTIALS" ]; then
+    # Letters and digits: 36^4, ~1.7 million names
+    ssid="$SSID_PREFIX$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 4)"
+    # 8 lowercase letters: WPA2's minimum length, and easy to type on a phone. ~37 bits.
+    psk=$(LC_ALL=C tr -dc 'a-z' < /dev/urandom | head -c 8)
+
+    # Write-then-rename, so a power cut leaves the old file or the new one, never half of one
+    tmp="$CREDENTIALS.new"
+    printf '# Wi-Fi access point, shown on the dash'"'"'s status page. Edit and reboot to change it;\n# delete it and reboot for a new name and password.\nssid=%s\npsk=%s\n' \
+        "$ssid" "$psk" > "$tmp"
+    chmod 644 "$tmp"
+    sync "$tmp"
+    mv "$tmp" "$CREDENTIALS"
+    echo "dash-wifi-ap: made new credentials in $CREDENTIALS"
+fi
+
+value() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CREDENTIALS" | tail -n 1 | sed 's/[[:space:]]*$//'; }
+ssid=$(value ssid)
+psk=$(value psk)
+
+if [ -z "$ssid" ]; then
+    echo "dash-wifi-ap: no ssid in $CREDENTIALS, no access point" >&2
+    rm -f "$CONNECTION"
+    exit 1
+fi
+if [ ${#psk} -lt 8 ] || [ ${#psk} -gt 63 ]; then
+    echo "dash-wifi-ap: psk in $CREDENTIALS must be 8-63 characters, no access point" >&2
+    rm -f "$CONNECTION"
+    exit 1
+fi
+
+install -m 700 -d "$(dirname "$CONNECTION")"
+umask 077
+cat > "$CONNECTION" << EOT
+# Written by dash-wifi-ap at every boot from $CREDENTIALS: edit that instead.
+[connection]
+id=dash-ap
+uuid=5b0c1d3e-6f2a-4c8e-9d71-3a5e2f8b7c40
+type=wifi
+interface-name=wlan0
+autoconnect=true
+
+[wifi]
+mode=ap
+ssid=$ssid
+band=bg
+channel=6
+
+[wifi-security]
+key-mgmt=wpa-psk
+proto=rsn
+pairwise=ccmp
+group=ccmp
+psk=$psk
+
+[ipv4]
+method=shared
+address1=10.42.0.1/24
+
+[ipv6]
+method=ignore
+EOT
+
+# NetworkManager's Wi-Fi switch, off in the stock image until a country is set. The state file
+# is persisted, so this also covers a box first booted from an image with Wi-Fi off.
+if [ -f "$NM_STATE" ] && grep -q '^WirelessEnabled=' "$NM_STATE"; then
+    sed -i 's/^WirelessEnabled=.*/WirelessEnabled=true/' "$NM_STATE"
+else
+    install -m 755 -d "$(dirname "$NM_STATE")"
+    [ -f "$NM_STATE" ] || echo '[main]' > "$NM_STATE"
+    echo 'WirelessEnabled=true' >> "$NM_STATE"
+fi

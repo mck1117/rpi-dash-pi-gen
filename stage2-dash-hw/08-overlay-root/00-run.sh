@@ -7,6 +7,9 @@
 #                               upper layer, mounts the data partition on /data and bind-mounts
 #                               the paths in dash-persist from it, then execs systemd.
 #   dash-persist                /etc/dash-persist: what survives a reboot.
+#   dash-dev                    Dev mode on/off (dash.dev=1 in cmdline.txt: the upper layer on
+#                               /data, keyed by /etc/dash-build-id from export-image), and
+#                               listing and pruning the dev layers.
 #   10-dash-host-keys.conf      sshd_config.d drop-in: host keys from /var/lib/ssh-host-keys,
 #   dash-ssh-host-keys.service  generated there once. (Stock generates them into /etc/ssh on
 #                               systemd's first boot, which never happens here: dash-init gives
@@ -22,6 +25,8 @@
 # DATA_SIZE_MB in config); stage1's cmdline.txt and fstab carry the rest.
 
 install -m 755 files/dash-init "${ROOTFS_DIR}/usr/local/sbin/"
+# In bin, not sbin: "dash-dev" alone (the status) is for any user, and only root gets sbin in PATH
+install -m 755 files/dash-dev "${ROOTFS_DIR}/usr/local/bin/"
 install -m 644 files/dash-persist "${ROOTFS_DIR}/etc/"
 
 # Mount points dash-init uses, in the read-only root

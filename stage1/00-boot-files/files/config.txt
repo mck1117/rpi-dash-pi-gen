@@ -30,9 +30,10 @@ dtoverlay=nospi10
 dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=20
 #dtoverlay=mcp251xfd,spi0-0,oscillator=20000000,interrupt=20
 
-# Disable wireless
+# Wireless: Bluetooth for BLE TPMS sensors, Wi-Fi for the dash's access point
+# (stage2-dash-hw/09-wifi-ap). Both on.
 #dtoverlay=disable-bt
-dtoverlay=disable-wifi
+#dtoverlay=disable-wifi
 
 force_eeprom_read=0
 camera_auto_detect=0
