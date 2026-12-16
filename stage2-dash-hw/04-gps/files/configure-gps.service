@@ -13,4 +13,4 @@ Type=oneshot
 # that it is re-run on every subsequent gpsd start, not just the first.
 RemainAfterExit=no
 ExecStart=/usr/local/sbin/configure_gps.sh /dev/ttyAMA4
-TimeoutStartSec=120
+TimeoutStartSec=180

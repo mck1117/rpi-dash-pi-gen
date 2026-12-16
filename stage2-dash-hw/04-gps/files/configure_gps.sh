@@ -63,6 +63,9 @@
 #   CFG-MSGOUT-UBX_NAV_EOE_UART1     1       (every epoch: end-of-epoch marker for gpsd)
 #   CFG-MSGOUT-UBX_NAV_SAT_UART1     ~1 Hz   (satellite list; the value is in epochs, so it
 #                                             is set to match the chosen rate)
+#   CFG-MSGOUT-UBX_NAV_{SIG,POSECEF,VELECEF,DOP,TIMEGPS}_UART1   0
+#                                            (what gpsd's u-blox driver enables when it isn't
+#                                             passive; seen left over at 10 Hz, ~3.6 kB/s)
 #   CFG-SIGNAL-GPS_ENA / _L1CA_ENA   1
 #   CFG-SIGNAL-GAL_ENA / _E1_ENA     1
 #   CFG-SIGNAL-SBAS_ENA / _L1CA_ENA  1       (WAAS/EGNOS)
@@ -102,6 +105,19 @@ OUTPUT_CONFIG=(
     "CFG-UART1OUTPROT-UBX 1"
     "CFG-MSGOUT-UBX_NAV_PVT_UART1 1"
     "CFG-MSGOUT-UBX_NAV_EOE_UART1 1"
+)
+
+# Messages to switch off: the set gpsd's u-blox driver enables when it isn't running passive
+# (-p). The receiver keeps them across a soft reboot, and they were found running at 10 Hz,
+# NAV-SIG alone at ~2.5 kB/s. They're applied like everything else but not read back one by
+# one -- each ubxtool round trip costs ~2 s -- since check_output reports any message on the
+# port that isn't NAV-PVT, NAV-EOE or NAV-SAT.
+DISABLE_CONFIG=(
+    "CFG-MSGOUT-UBX_NAV_SIG_UART1 0"
+    "CFG-MSGOUT-UBX_NAV_POSECEF_UART1 0"
+    "CFG-MSGOUT-UBX_NAV_VELECEF_UART1 0"
+    "CFG-MSGOUT-UBX_NAV_DOP_UART1 0"
+    "CFG-MSGOUT-UBX_NAV_TIMEGPS_UART1 0"
 )
 
 # Constellation selection. Order matters when it's applied to a running receiver: GPS is
@@ -259,12 +275,15 @@ verify() {
 }
 
 # Watch the receiver's real output for a few seconds. NAV-PVT is sent every epoch, fix or
-# not, so its count gives the actual navigation rate.
+# not, so its count gives the actual navigation rate. Any other UBX message than NAV-PVT,
+# NAV-EOE and NAV-SAT is reported as a warning (it doesn't change the exit status): that's
+# how DISABLE_CONFIG is checked, and it also catches anything left over that isn't in it.
 #   exit 0: UBX only, NAV-PVT at >= the given rate
 #   exit 1: NMEA present or no NAV-PVT at all (configuration problem)
 #   exit 2: UBX only, but NAV-PVT slower than the given rate
 check_output() {
     python3 - "$DEVICE" "$BAUD" "$1" <<'PYEOF'
+import collections
 import re
 import sys
 import time
@@ -279,11 +298,31 @@ with serial.Serial(dev, baud, timeout=0.1) as s:
     while time.monotonic() < end:
         buf += s.read(4096)
 
-pvt = buf.count(b"\xb5\x62\x01\x07")          # UBX sync + class NAV (0x01) + id PVT (0x07)
+# Count UBX frames by (class, id), only those with a valid checksum.
+frames = collections.Counter()
+i = 0
+while (i := buf.find(b"\xb5\x62", i)) >= 0 and i + 8 <= len(buf):
+    n = buf[i + 4] | buf[i + 5] << 8
+    a = b = 0
+    for x in buf[i + 2:i + 6 + n]:
+        a = (a + x) & 0xFF
+        b = (b + a) & 0xFF
+    if buf[i + 6 + n:i + 8 + n] == bytes([a, b]):
+        frames[(buf[i + 2], buf[i + 3])] += 1
+        i += 8 + n
+    else:
+        i += 2
+
+EXPECTED = {(0x01, 0x07), (0x01, 0x61), (0x01, 0x35), (0x05, 0x00), (0x05, 0x01)}  # PVT EOE SAT ACK
+pvt = frames[(0x01, 0x07)]
 nmea = len(re.findall(rb"\$G[A-Z]{4},", buf))  # $GPGGA, $GNRMC, ...
 rate = pvt / seconds
 print(f"  NAV-PVT {pvt} in {seconds:.0f} s ({rate:.1f} Hz, want >= {min_rate:.0f}), "
       f"NMEA sentences {nmea}, {len(buf) / seconds:.0f} bytes/s")
+unexpected = {k: v for k, v in frames.items() if k not in EXPECTED}
+if unexpected:
+    listed = ", ".join(f"0x{c:02x} 0x{m:02x} x{v}" for (c, m), v in sorted(unexpected.items()))
+    print(f"  WARNING: unexpected UBX messages (class id xcount): {listed}")
 if nmea or not pvt:
     print("  [UNEXPECTED OUTPUT]")
     sys.exit(1)
@@ -331,7 +370,7 @@ echo "Connected at ${BAUD} bps (device now at 1 Hz)"
 echo ""
 echo "Applying configuration (layer $LAYER = RAM + BBR) ..."
 
-for item in "${OUTPUT_CONFIG[@]}"; do apply "$item"; done
+for item in "${OUTPUT_CONFIG[@]}" "${DISABLE_CONFIG[@]}"; do apply "$item"; done
 
 if [[ "$BAUD" == "$TARGET_BAUD" ]]; then
     # Already at the target rate: still set it, so BBR holds it too.
