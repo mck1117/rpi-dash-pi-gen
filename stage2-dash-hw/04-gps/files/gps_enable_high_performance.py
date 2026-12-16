@@ -40,10 +40,12 @@ import struct
 import sys
 import time
 
-try:
-    import serial
-except ImportError:
-    sys.exit("pyserial is required: apt install python3-serial")
+sys.dont_write_bytecode = True  # no __pycache__ in /usr/local/sbin
+from ubx_common import (  # noqa: E402  (next to this script)
+    CLS_CFG, CLS_MON, ID_CFG_OTP, ID_CFG_RST, ID_MON_VER, ID_NAK, VERIFY_ACK, VERIFY_POLL,
+    VERIFY_RESPONSE, UbxPort, check_enabled, frame, is_ack_for, is_msg, split_frames)
+
+import serial  # noqa: E402  (ubx_common has already reported it if it's missing)
 
 
 # --- Byte sequences copied verbatim from the integration manual (R05, section 2.1.7) -------
@@ -58,56 +60,15 @@ OTP_HIGH_CLOCK = bytes.fromhex(
 # Step 3: the device answers with two of these.
 OTP_ACK = bytes.fromhex("B5 62 05 01 02 00 06 41 4F 78")
 
-# Step 5: verification poll (UBX-CFG-VALGET), the expected response, and its ACK.
-VERIFY_POLL = bytes.fromhex(
-    "B5 62 06 8B 14 00 00 04 00 00 01 00 A4 40 03 00 A4 40 05 00 A4 40 0A 00 A4 40 4C 15"
-)
-VERIFY_RESPONSE = bytes.fromhex(
-    "B5 62 06 8B 24 00 01 04 00 00 01 00 A4 40 00 B0 71 0B 03 00 A4 40 00 B0 71 0B 05 00 A4"
-    " 40 00 B0 71 0B 0A 00 A4 40 00 D8 B8 05 76 81"
-)
-VERIFY_ACK = bytes.fromhex("B5 62 05 01 02 00 06 8B 99 C2")
+# Step 5's verification sequence is in ubx_common.py (VERIFY_POLL, VERIFY_RESPONSE,
+# VERIFY_ACK), which configure_gps.py uses too.
 
 REQUIRED_FIRMWARE = "SPG 5.10"
 EXPECTED_MODULE = "MAX-M10S"
 
-# Probed in order: the rate configure_gps.sh sets, factory default, then the rest.
+# Probed in order: the rate configure_gps.py sets, factory default, then the rest.
 CANDIDATE_BAUDS = [115200, 9600, 38400, 57600, 230400, 460800, 921600]
 
-CLS_ACK, ID_ACK, ID_NAK = 0x05, 0x01, 0x00
-CLS_CFG, ID_CFG_OTP, ID_CFG_VALGET, ID_CFG_RST = 0x06, 0x41, 0x8B, 0x04
-CLS_MON, ID_MON_VER = 0x0A, 0x04
-
-
-# --- UBX framing ------------------------------------------------------------------------
-
-def checksum(body: bytes) -> bytes:
-    """8-bit Fletcher over class, id, length and payload."""
-    a = b = 0
-    for x in body:
-        a = (a + x) & 0xFF
-        b = (b + a) & 0xFF
-    return bytes([a, b])
-
-
-def frame(cls: int, msg_id: int, payload: bytes = b"") -> bytes:
-    body = struct.pack("<BBH", cls, msg_id, len(payload)) + payload
-    return b"\xb5\x62" + body + checksum(body)
-
-
-def split_frames(data: bytes) -> list[bytes]:
-    """Split a byte string that should be nothing but UBX frames; raise if it isn't."""
-    frames, i = [], 0
-    while i < len(data):
-        if data[i:i + 2] != b"\xb5\x62" or i + 6 > len(data):
-            raise ValueError(f"no UBX frame at offset {i}")
-        length = data[i + 4] | data[i + 5] << 8
-        end = i + 8 + length
-        if end > len(data) or checksum(data[i + 2:end - 2]) != data[end - 2:end]:
-            raise ValueError(f"bad UBX frame at offset {i}")
-        frames.append(data[i:end])
-        i = end
-    return frames
 
 
 def self_check() -> None:
@@ -126,64 +87,6 @@ def self_check() -> None:
             sys.exit(f"internal error: {name} is corrupt ({e}); refusing to continue")
         if n != count:
             sys.exit(f"internal error: {name} has {n} frames, expected {count}")
-
-
-class UbxPort:
-    """Serial port that reads UBX frames, skipping NMEA and anything else in between."""
-
-    def __init__(self, device: str, baud: int):
-        self.port = serial.Serial(device, baud, timeout=0.05)
-        self.buf = bytearray()
-
-    def close(self) -> None:
-        self.port.close()
-
-    def send(self, data: bytes) -> None:
-        self.port.reset_input_buffer()
-        self.buf.clear()
-        self.port.write(data)
-        self.port.flush()
-
-    def frames(self, timeout: float):
-        """Yield valid UBX frames as raw bytes until the timeout expires."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            self.buf += self.port.read(512)
-            while True:
-                start = self.buf.find(b"\xb5\x62")
-                if start < 0:
-                    del self.buf[:-1]  # keep a possible trailing 0xB5
-                    break
-                del self.buf[:start]
-                if len(self.buf) < 6:
-                    break
-                length = self.buf[4] | self.buf[5] << 8
-                if length > 4096:  # not a real frame; skip this sync pair
-                    del self.buf[:2]
-                    continue
-                end = 8 + length
-                if len(self.buf) < end:
-                    break
-                candidate = bytes(self.buf[:end])
-                if checksum(candidate[2:-2]) == candidate[-2:]:
-                    del self.buf[:end]
-                    yield candidate
-                else:
-                    del self.buf[:2]
-
-    def wait_for(self, predicate, timeout: float):
-        for f in self.frames(timeout):
-            if predicate(f):
-                return f
-        return None
-
-
-def is_msg(f: bytes, cls: int, msg_id: int) -> bool:
-    return f[2] == cls and f[3] == msg_id
-
-
-def is_ack_for(f: bytes, cls: int, msg_id: int, ack_id: int = ID_ACK) -> bool:
-    return is_msg(f, CLS_ACK, ack_id) and f[6] == cls and f[7] == msg_id
 
 
 # --- Receiver operations ----------------------------------------------------------------
@@ -213,31 +116,6 @@ def connect(device: str):
             return port, baud, ver
         port.close()
     return None, None, None
-
-
-def check_enabled(port: UbxPort):
-    """Run the manual's verification sequence. True if enabled, False if not, None if unclear."""
-    port.send(VERIFY_POLL)
-    got_response = got_ack = False
-    other = None
-    for f in port.frames(timeout=1.5):
-        if is_msg(f, CLS_CFG, ID_CFG_VALGET):
-            if f == VERIFY_RESPONSE:
-                got_response = True
-            else:
-                other = f
-        elif is_ack_for(f, CLS_CFG, ID_CFG_VALGET):
-            got_ack = True
-        elif is_ack_for(f, CLS_CFG, ID_CFG_VALGET, ID_NAK):
-            return False  # the keys aren't present at all
-        if got_ack and (got_response or other is not None):
-            break
-    if got_response and got_ack:
-        return True
-    if other is not None:
-        print(f"  VALGET returned different values: {other.hex(' ').upper()}")
-        return False
-    return None
 
 
 def hardware_reset(port: UbxPort) -> None:
@@ -356,7 +234,7 @@ def main() -> int:
     port.close()
     if state is True:
         print("  Verified: high performance mode is enabled.")
-        print("\nNext: run configure_gps.sh (or restart gpsd, which runs it first); it will "
+        print("\nNext: run configure_gps.py (or restart gpsd, which runs it first); it will "
               "pick the higher rate by itself.")
         return 0
     print("  Verification did not match. Power-cycle the receiver and run this script "

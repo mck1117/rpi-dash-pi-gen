@@ -2,10 +2,12 @@
 
 # The GPS receiver (u-blox MAX-M10S on /dev/ttyAMA4) and system time from it.
 #
-#   configure_gps.sh              Configures the receiver before every gpsd start (UBX output,
-#                                 GPS + Galileo + SBAS, rated nav rate). The receiver may have no
-#                                 backup cell, so this runs every time rather than relying on
-#                                 saved settings.
+#   configure_gps.py              Configures the receiver before every gpsd start (UBX output,
+#                                 GPS + Galileo + SBAS, rated nav rate), in a few seconds. The
+#                                 receiver may have no backup cell, so this runs every time
+#                                 rather than relying on saved settings.
+#   ubx_common.py                 UBX framing and serial I/O shared by the two Python tools;
+#                                 installed next to them, not a program itself.
 #   configure-gps.service         Runs it; pulled in ahead of gpsd by the drop-in below.
 #   10-configure-gps.conf         gpsd.service drop-in: Wants= + After=configure-gps.service.
 #   gps_enable_high_performance.py
@@ -21,7 +23,10 @@
 # gpsd.service is enabled at boot (not just gpsd.socket) so that, with -n, it reads the
 # receiver and feeds chrony even when no client is connected.
 
-install -m 755 files/configure_gps.sh "${ROOTFS_DIR}/usr/local/sbin/"
+install -m 755 files/configure_gps.py "${ROOTFS_DIR}/usr/local/sbin/"
+install -m 644 files/ubx_common.py "${ROOTFS_DIR}/usr/local/sbin/"
+# Replaced by configure_gps.py; only matters when re-applied to a live system (apply-on-pi.sh).
+rm -f "${ROOTFS_DIR}/usr/local/sbin/configure_gps.sh"
 install -m 755 files/gps_enable_high_performance.py "${ROOTFS_DIR}/usr/local/sbin/"
 
 install -m 644 files/configure-gps.service "${ROOTFS_DIR}/etc/systemd/system/"

@@ -1,7 +1,7 @@
 # gpsd options. Installed as /etc/default/gpsd by the cm5-dash-os image build
 #
 # The receiver is configured before gpsd starts, by configure-gps.service
-# (/usr/local/sbin/configure_gps.sh), which gpsd.service pulls in through the drop-in
+# (/usr/local/sbin/configure_gps.py), which gpsd.service pulls in through the drop-in
 # gpsd.service.d/10-configure-gps.conf.
 
 START_DAEMON="true"
@@ -11,7 +11,7 @@ DEVICES="/dev/ttyAMA4"
 # -n  Don't wait for a client before reading the receiver, so gpsd feeds chrony time
 #     (SHM 0, and SHM 1 once PPS is wired) even when nothing is connected. This only
 #     helps if gpsd.service itself is enabled to start at boot, not just gpsd.socket.
-# -p  Passive: never reconfigure the receiver on its own; configure_gps.sh owns its
+# -p  Passive: never reconfigure the receiver on its own; configure_gps.py owns its
 #     configuration. Unlike -b (fully read-only), -p still lets ubxtool send settings
 #     through gpsd, e.g. switching the dynamic model live for an A/B test. If this gpsd
 #     version doesn't have -p, use -b.

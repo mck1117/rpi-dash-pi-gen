@@ -30,7 +30,7 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/01-disable-gbe` | Gigabit-Ethernet-disabling overlay |
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
-| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.sh` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
+| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
