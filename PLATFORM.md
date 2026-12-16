@@ -38,7 +38,8 @@ This is the contract the dash software relies on:
 - **A Wi-Fi access point** on `wlan0` (NetworkManager, `10.42.0.1/24`, DHCP for clients): SSID
   `raydash-` plus 4 random letters/digits (so neighbouring cars don't collide) and a random
   8-letter password, made on first boot, both in `/data/wifi-ap.conf`
-  (`ssid=` and `psk=` lines, world readable), which the dash shows on its status page.
+  (`ssid=`, `psk=` and `country=` lines, world readable), which the dash shows on its status
+  page. 5 GHz channel 36 when a country is set (US by default), else 2.4 GHz channel 6.
 - **The `pi` user.**
 - **Storage:** `/` resets to the image at every boot; `/data` and what's under `/home` persist
   (see below). Write anything meant to last under `/data` or in `/home/pi`.
@@ -105,7 +106,7 @@ A/B updates build on all this; they don't exist yet.
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 | `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |
 | `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, `dash-dev`, and what moves to `/data` with them: SSH host keys, the persistent journal |
-| `stage2-dash-hw/09-wifi-ap` | The Wi-Fi access point: `dash-wifi-ap` makes `/data/wifi-ap.conf` once and NetworkManager's connection from it every boot, and turns NetworkManager's Wi-Fi on |
+| `stage2-dash-hw/09-wifi-ap` | The Wi-Fi access point: `dash-wifi-ap` makes `/data/wifi-ap.conf` once; every boot, sets the regulatory domain from it, writes NetworkManager's connections (5 GHz, 2.4 GHz fallback) and turns NetworkManager's Wi-Fi on |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 | `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
 | `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |
@@ -122,6 +123,12 @@ Each file explains itself; the GPS step's `00-run.sh` has an overview of its fil
 - **Bluetooth is kept** (`disable-bt` commented out, `bluez` installed) for BLE TPMS sensors.
 - **Wi-Fi is the access point** (`disable-wifi` commented out). To change its password, edit
   `/data/wifi-ap.conf` and reboot; delete it and reboot for a new random name and password.
+- **Wi-Fi country:** `country=` in `/data/wifi-ap.conf`, `US` by default, sets the regulatory
+  domain at boot. With one, the access point is on 5 GHz channel 36 (no radar detection needed
+  almost anywhere), and NetworkManager falls back to 2.4 GHz channel 6 if that won't start; blank
+  or not a two-letter code, 2.4 GHz channel 6 only. Set it to where the car is racing: the radio
+  may only use that country's channels. Radar-detection (DFS) channels are never used, since the
+  Pi's firmware can't do it as an access point.
 - **`config.txt` is the whole boot config,** copied from the car and commented where a setting
   is non-obvious (PCIe slot off for boot time, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
   RTC cell's charging line). Steps don't append to it.

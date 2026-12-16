@@ -1,3 +1,5 @@
 # NetworkManager's "shared" IPv4 method runs dnsmasq for the access point's DHCP and DNS. Usually
 # there already as a Recommends of network-manager; listed so the access point doesn't depend on it.
 dnsmasq-base
+# dash-wifi-ap sets the regulatory domain with iw; the kernel loads the domains from wireless-regdb.
+iw wireless-regdb

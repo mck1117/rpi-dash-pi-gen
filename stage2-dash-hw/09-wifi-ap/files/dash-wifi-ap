@@ -7,7 +7,9 @@
 # broadcast the same network.
 SSID_PREFIX=raydash-
 CREDENTIALS=/data/wifi-ap.conf
-CONNECTION=/etc/NetworkManager/system-connections/dash-ap.nmconnection
+CONNECTIONS=/etc/NetworkManager/system-connections
+# Without a country= line (a file from before there was one)
+DEFAULT_COUNTRY=US
 NM_STATE=/var/lib/NetworkManager/NetworkManager.state
 
 if [ ! -s "$CREDENTIALS" ]; then
@@ -18,8 +20,16 @@ if [ ! -s "$CREDENTIALS" ]; then
 
     # Write-then-rename, so a power cut leaves the old file or the new one, never half of one
     tmp="$CREDENTIALS.new"
-    printf '# Wi-Fi access point, shown on the dash'"'"'s status page. Edit and reboot to change it;\n# delete it and reboot for a new name and password.\nssid=%s\npsk=%s\n' \
-        "$ssid" "$psk" > "$tmp"
+    cat > "$tmp" << EOT
+# Wi-Fi access point, shown on the dash's status page. Edit and reboot to change it;
+# delete it and reboot for a new name and password.
+ssid=$ssid
+psk=$psk
+# Where the car is, as a two-letter ISO code (US, CA, GB, DE, AU, ...): the radio's legal
+# channels. With one, the access point is on 5 GHz channel 36, falling back to 2.4 GHz channel
+# 6 if that fails; blank or invalid, 2.4 GHz channel 6 only.
+country=$DEFAULT_COUNTRY
+EOT
     chmod 644 "$tmp"
     sync "$tmp"
     mv "$tmp" "$CREDENTIALS"
@@ -30,33 +40,64 @@ value() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CREDENTIALS" 
 ssid=$(value ssid)
 psk=$(value psk)
 
+if grep -q '^[[:space:]]*country[[:space:]]*=' "$CREDENTIALS"; then
+    country=$(value country | tr '[:lower:]' '[:upper:]')
+else
+    country=$DEFAULT_COUNTRY
+fi
+
+# A typo'd code mustn't put the radio on channels it may not use here: no country means the
+# world domain, where only 2.4 GHz works as an access point.
+if ! [[ "$country" =~ ^[A-Z]{2}$ ]]; then
+    [ -z "$country" ] || echo "dash-wifi-ap: country \"$country\" in $CREDENTIALS isn't a two-letter code, 2.4 GHz only" >&2
+    country=
+fi
+
+rm -f "$CONNECTIONS"/dash-ap*.nmconnection
+
 if [ -z "$ssid" ]; then
     echo "dash-wifi-ap: no ssid in $CREDENTIALS, no access point" >&2
-    rm -f "$CONNECTION"
     exit 1
 fi
 if [ ${#psk} -lt 8 ] || [ ${#psk} -gt 63 ]; then
     echo "dash-wifi-ap: psk in $CREDENTIALS must be 8-63 characters, no access point" >&2
-    rm -f "$CONNECTION"
     exit 1
 fi
 
-install -m 700 -d "$(dirname "$CONNECTION")"
-umask 077
-cat > "$CONNECTION" << EOT
+# The regulatory domain, before NetworkManager starts the access point. brcmfmac passes it to
+# the radio's firmware, now or when it registers. cfg80211 is normally loaded by then (brcmfmac
+# needs it); modprobe makes sure, so `iw reg set` has something to talk to.
+if [ -n "$country" ]; then
+    modprobe cfg80211 || true
+    if ! iw reg set "$country"; then
+        echo "dash-wifi-ap: couldn't set the regulatory domain to $country, 2.4 GHz only" >&2
+        country=
+    fi
+fi
+
+# connection <file> <id> <uuid> <priority> <retries> <band> <channel>
+#
+# NetworkManager autoconnects the highest priority first. autoconnect-retries=1 on the 5 GHz one:
+# if it fails to start (the country doesn't allow channel 36, the firmware refuses), NetworkManager
+# gives up on it after one attempt and starts the 2.4 GHz one instead.
+connection() {
+    install -m 700 -d "$CONNECTIONS"
+    (umask 077; cat > "$CONNECTIONS/$1.nmconnection") << EOT
 # Written by dash-wifi-ap at every boot from $CREDENTIALS: edit that instead.
 [connection]
-id=dash-ap
-uuid=5b0c1d3e-6f2a-4c8e-9d71-3a5e2f8b7c40
+id=$2
+uuid=$3
 type=wifi
 interface-name=wlan0
 autoconnect=true
+autoconnect-priority=$4
+autoconnect-retries=$5
 
 [wifi]
 mode=ap
 ssid=$ssid
-band=bg
-channel=6
+band=$6
+channel=$7
 
 [wifi-security]
 key-mgmt=wpa-psk
@@ -72,6 +113,13 @@ address1=10.42.0.1/24
 [ipv6]
 method=ignore
 EOT
+}
+
+if [ -n "$country" ]; then
+    connection dash-ap-5ghz "dash-ap 5 GHz" 5b0c1d3e-6f2a-4c8e-9d71-3a5e2f8b7c41 10 1 a 36
+fi
+connection dash-ap-2ghz "dash-ap 2.4 GHz" 5b0c1d3e-6f2a-4c8e-9d71-3a5e2f8b7c40 0 0 bg 6
+echo "dash-wifi-ap: access point $ssid, country ${country:-none} ($([ -n "$country" ] && echo '5 GHz ch 36, else ' )2.4 GHz ch 6)"
 
 # NetworkManager's Wi-Fi switch, off in the stock image until a country is set. The state file
 # is persisted, so this also covers a box first booted from an image with Wi-Fi off.
