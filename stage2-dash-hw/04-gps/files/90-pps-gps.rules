@@ -1,0 +1,6 @@
+# A stable name for the GPS receiver's timepulse (pps-gpio overlay on GPIO 26), for chrony.
+#
+# /dev/ppsN numbering isn't stable: the CM5's Ethernet PTP clock ("ptp1") and gpsd's serial
+# line discipline ("ttyAMA4") register PPS devices too, in whatever order they come up. The
+# pps-gpio device is the one named after its device-tree node, e.g. "pps@1a.-1".
+SUBSYSTEM=="pps", ATTR{name}=="pps@*", SYMLINK+="pps-gps"

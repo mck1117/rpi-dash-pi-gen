@@ -13,8 +13,10 @@
 #                                 Installed as a manual tool only; nothing runs it.
 #   gpsd                          /etc/default/gpsd: -n (feed chrony with no client) and -p
 #                                 (passive: never reconfigure the receiver itself).
-#   gps.conf                      /etc/chrony/conf.d/gps.conf: GPS message time as a chrony
-#                                 source, PPS line ready to uncomment.
+#   gps.conf                      /etc/chrony/conf.d/gps.conf: GPS message time and PPS as
+#                                 chrony sources.
+#   90-pps-gps.rules              udev: /dev/pps-gps, a stable name for the timepulse's PPS
+#                                 device (needs "dtoverlay=pps-gpio,gpiopin=26" in config.txt).
 #
 # gpsd.service is enabled at boot (not just gpsd.socket) so that, with -n, it reads the
 # receiver and feeds chrony even when no client is connected.
@@ -30,6 +32,8 @@ install -m 644 files/gpsd "${ROOTFS_DIR}/etc/default/gpsd"
 
 install -m 755 -d "${ROOTFS_DIR}/etc/chrony/conf.d"
 install -m 644 files/gps.conf "${ROOTFS_DIR}/etc/chrony/conf.d/"
+
+install -m 644 files/90-pps-gps.rules "${ROOTFS_DIR}/etc/udev/rules.d/"
 
 on_chroot << EOF
     systemctl enable gpsd.service
