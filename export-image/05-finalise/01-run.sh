@@ -14,8 +14,12 @@ on_chroot <<- EOF
 		python3 -m apt_listchanges.populate_database --profile apt
 		systemctl disable apt-listchanges.timer
 	fi
-	install -m 755 -o systemd-timesync -g systemd-timesync -d /var/lib/systemd/timesync
-	install -m 644 -o systemd-timesync -g systemd-timesync /dev/null /var/lib/systemd/timesync/clock
+	# Only if systemd-timesyncd's user still exists: the dash image replaces timesyncd with
+	# chrony, and this step must not fail the build without it.
+	if id systemd-timesync >/dev/null 2>&1; then
+		install -m 755 -o systemd-timesync -g systemd-timesync -d /var/lib/systemd/timesync
+		install -m 644 -o systemd-timesync -g systemd-timesync /dev/null /var/lib/systemd/timesync/clock
+	fi
 EOF
 
 if [ -f "${ROOTFS_DIR}/etc/initramfs-tools/update-initramfs.conf" ]; then

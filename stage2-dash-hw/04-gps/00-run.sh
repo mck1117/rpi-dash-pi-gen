@@ -1,0 +1,36 @@
+#!/bin/bash -e
+
+# The GPS receiver (u-blox MAX-M10S on /dev/ttyAMA4) and system time from it.
+#
+#   configure_gps.sh              Configures the receiver before every gpsd start (UBX output,
+#                                 GPS + Galileo + SBAS, rated nav rate). The receiver may have no
+#                                 backup cell, so this runs every time rather than relying on
+#                                 saved settings.
+#   configure-gps.service         Runs it; pulled in ahead of gpsd by the drop-in below.
+#   10-configure-gps.conf         gpsd.service drop-in: Wants= + After=configure-gps.service.
+#   gps_enable_high_performance.py
+#                                 One-time, IRREVERSIBLE OTP write for 20 Hz on GPS + Galileo.
+#                                 Installed as a manual tool only; nothing runs it.
+#   gpsd                          /etc/default/gpsd: -n (feed chrony with no client) and -p
+#                                 (passive: never reconfigure the receiver itself).
+#   gps.conf                      /etc/chrony/conf.d/gps.conf: GPS message time as a chrony
+#                                 source, PPS line ready to uncomment.
+#
+# gpsd.service is enabled at boot (not just gpsd.socket) so that, with -n, it reads the
+# receiver and feeds chrony even when no client is connected.
+
+install -m 755 files/configure_gps.sh "${ROOTFS_DIR}/usr/local/sbin/"
+install -m 755 files/gps_enable_high_performance.py "${ROOTFS_DIR}/usr/local/sbin/"
+
+install -m 644 files/configure-gps.service "${ROOTFS_DIR}/etc/systemd/system/"
+install -m 755 -d "${ROOTFS_DIR}/etc/systemd/system/gpsd.service.d"
+install -m 644 files/10-configure-gps.conf "${ROOTFS_DIR}/etc/systemd/system/gpsd.service.d/"
+
+install -m 644 files/gpsd "${ROOTFS_DIR}/etc/default/gpsd"
+
+install -m 755 -d "${ROOTFS_DIR}/etc/chrony/conf.d"
+install -m 644 files/gps.conf "${ROOTFS_DIR}/etc/chrony/conf.d/"
+
+on_chroot << EOF
+    systemctl enable gpsd.service
+EOF

@@ -1,0 +1,16 @@
+[Unit]
+Description=Configure u-blox MAX-M10S for lap timing (115200 / GPS+GAL+SBAS / 10 or 20Hz per high-perf mode / UBX)
+Documentation=file:///usr/local/sbin/configure_gps.sh
+# The script drives the receiver over the raw serial port with ubxtool, so it
+# cannot run while gpsd holds /dev/ttyAMA4. The ordering that guarantees this
+# lives in the gpsd.service drop-in that pulls this unit in.
+After=dev-ttyAMA4.device
+ConditionPathExists=/dev/ttyAMA4
+
+[Service]
+Type=oneshot
+# Deliberately NOT RemainAfterExit: the unit must go inactive after each run so
+# that it is re-run on every subsequent gpsd start, not just the first.
+RemainAfterExit=no
+ExecStart=/usr/local/sbin/configure_gps.sh /dev/ttyAMA4
+TimeoutStartSec=120

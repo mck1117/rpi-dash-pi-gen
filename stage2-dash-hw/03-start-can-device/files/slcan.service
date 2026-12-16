@@ -1,0 +1,21 @@
+[Unit]
+Description=slcan0 on /dev/ttyAMA2 (STM32 CAN bridge)
+# Bind to the UART's device unit rather than firing from a udev RUN+= rule:
+# udev unconditionally kills anything still alive when the event finishes, so
+# it can never be used to start a daemon like slcand.
+BindsTo=dev-ttyAMA2.device
+After=dev-ttyAMA2.device
+
+[Service]
+# -F keeps slcand in the foreground so systemd supervises it directly; without
+# it slcand double-forks and systemd loses track of the process.
+Type=exec
+ExecStart=/usr/bin/slcand -o -c -S 115200 -F /dev/ttyAMA2 slcan0
+# slcand creates slcan0 asynchronously after attaching the line discipline, so
+# poll for it rather than sleeping a fixed amount and hoping.
+ExecStartPost=/bin/sh -c 'for i in $(seq 50); do [ -d /sys/class/net/slcan0 ] && exec /usr/sbin/ip link set slcan0 up; sleep 0.1; done; echo "slcan0 never appeared" >&2; exit 1'
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
