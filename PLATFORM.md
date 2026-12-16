@@ -25,12 +25,12 @@ This is the contract the dash software relies on:
 
 | Step | What it does |
 |---|---|
-| `stage1/00-boot-files/files/config.txt` | Boot config: CAN, UARTs, display, PPS, RTC charging |
+| `stage1/00-boot-files/files/config.txt` | Boot config: CAN, UARTs, display, PPS |
 | `stage2-dash-hw/00-deps` | Packages (gpsd, chrony, can-utils, ...), removing what the dash doesn't need (including systemd-timesyncd, replaced by chrony) |
 | `stage2-dash-hw/01-disable-gbe` | Gigabit-Ethernet-disabling overlay |
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
-| `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service` |
-| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.sh` + unit + gpsd drop-in), gpsd options, chrony's GPS source, and the one-time high-performance tool |
+| `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
+| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.sh` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
 
