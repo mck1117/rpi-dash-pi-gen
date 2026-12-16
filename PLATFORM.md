@@ -16,6 +16,8 @@ This is the contract the dash software relies on:
   UBX output at its rated navigation rate before every gpsd start. Fixes include GPS time.
 - **System time** synced by chrony: NTP when the modem has a connection, GPS message time from
   gpsd without one (PPS once enabled), and the battery-backed RTC from boot when a cell is fitted.
+  Without a cell, boot starts from the last time saved (every 5 minutes), so until chrony syncs
+  the clock is behind by about how long the car was off, but never goes backwards between boots.
 - **CAN interfaces** up: `can0` (MCP2515 on SPI) via systemd-networkd, and `slcan0` (the STM32
   bridge on `/dev/ttyAMA2`) via `slcan.service`.
 - **The DSI display** through DRM/KMS, as `/dev/dri/by-path/platform-gpu-card`.
@@ -32,6 +34,7 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
 | `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
+| `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
 

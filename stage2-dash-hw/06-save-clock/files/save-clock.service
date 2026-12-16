@@ -1,0 +1,9 @@
+[Unit]
+Description=Save the system time as next boot's starting point (no RTC cell)
+Documentation=man:systemd(1)
+
+[Service]
+Type=oneshot
+# systemd reads this file's mtime at boot and advances the clock to it (see 00-run.sh)
+ExecStart=/usr/bin/install -m 755 -d /var/lib/systemd/timesync
+ExecStart=/usr/bin/touch /var/lib/systemd/timesync/clock

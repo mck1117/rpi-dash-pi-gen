@@ -1,0 +1,9 @@
+[Unit]
+Description=Save the system time every 5 minutes (no RTC cell)
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
