@@ -1,4 +1,8 @@
 # Building and debugging the dash on the Pi. The runtime image (stage2-dash-hw) has none of this.
-build-essential cmake pkg-config git gdb
+build-essential cmake pkg-config git gdb strace
 # -dev packages for what the dash links against (the runtime libraries are in stage2-dash-hw)
 libdrm-dev libgbm-dev libegl-dev libgles-dev libsensors-dev libgps-dev
+# Bootloader EEPROM updates (rpi-eeprom-update), kept off the car's image
+rpi-eeprom
+# Stock Raspberry Pi OS conveniences the runtime image drops
+file p7zip-full ssh-import-id python3-venv lua5.1 luajit

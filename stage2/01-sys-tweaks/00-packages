@@ -1,4 +1,4 @@
-ssh less fbset sudo psmisc strace ed ncdu
+ssh less fbset sudo psmisc ed ncdu
 console-setup keyboard-configuration debconf-utils parted
 bash-completion
 python-is-python3
@@ -9,8 +9,6 @@ python3-rpi-lgpio
 python3-spidev
 python3-smbus2
 avahi-daemon
-lua5.1
-luajit
 ca-certificates curl
 usbutils
 dosfstools
@@ -18,20 +16,14 @@ rpi-swap rpi-loop-utils
 raspberrypi-sys-mods
 usb-modeswitch
 libpam-chksshpwd
-rpi-update
 libmtp-runtime
 rsync
 htop
-man-db
-ssh-import-id
 ethtool
 pciutils
-rpi-eeprom
-raspi-utils
-unzip zip p7zip-full
-file
+raspi-utils-core
+unzip zip
 kms++-utils
-python3-venv
 bluez bluez-firmware
 rpi-usb-gadget modemmanager-
 rpifwcrypto

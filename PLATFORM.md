@@ -15,7 +15,8 @@ Each build exports two images from stacked stages:
 - **`-dash`** (`stage2-dash-hw`): the runtime image for the car. Everything the dash needs to
   run, including the shared libraries it links against, and no compiler or `-dev` packages.
 - **`-dash-dev`** (`stage3-dash-dev`): the same plus the toolchain (`build-essential`, `cmake`,
-  `git`, `gdb`) and the `-dev` packages for building the dash on the Pi. For the bench.
+  `git`, `gdb`), the `-dev` packages for building the dash on the Pi, `rpi-eeprom` for
+  bootloader updates, and a few stock conveniences. For the bench.
 
 A library the dash starts linking against needs its runtime package in `stage2-dash-hw/00-deps`
 and its `-dev` package in `stage3-dash-dev/01-dev-tools`; anything only in the dev image is
@@ -83,9 +84,16 @@ so some of the stock stages are edited rather than undone later:
 - **Wi-Fi firmware:** only `firmware-brcm80211` (the CM5's own radio) in `stage2/02-net-tweaks`.
 - **Stock extras dropped** from `stage2/01-sys-tweaks`: `mkvtoolnix`, `rpicam-apps-lite` (and
   the libcamera / TensorFlow Lite stack under it; there's no camera), `cifs-utils`, `ntfs-3g`,
-  `udisks2`, the Pi 500 keyboard tools, `gdb`, `manpages-dev`, `rpi-connect-lite`,
+  `udisks2`, the Pi 500 keyboard tools, `gdb`, `manpages-dev`, `rpi-connect-lite`, `man-db`
+  (no man pages to show), `rpi-update` (pre-release kernels and firmware outside apt), and
   `apt-listchanges` (it reads changelogs from the excluded docs, and fetches each one instead).
-- **Large Recommends purged** in `stage2-dash-hw/00-deps`: `mesa-vulkan-drivers`, `iso-codes`, `sq`.
+  `raspi-utils` is narrowed to `raspi-utils-core` (`vcgencmd`, `pinctrl`, ...).
+- **Moved to `stage3-dash-dev`:** `strace`, `file`, `p7zip-full`, `ssh-import-id`, `python3-venv`,
+  `lua5.1`, `luajit`, and `rpi-eeprom`. The car's image doesn't update its own bootloader EEPROM:
+  that's done on the bench, with the `-dash-dev` image or `apply-on-pi.sh stage3-dash-dev`.
+- **Recommends purged** in `stage2-dash-hw/00-deps`: `mesa-vulkan-drivers`, `iso-codes`, `sq`,
+  and `rpi-eeprom` and `ssh-import-id` (both recommended by `raspberrypi-sys-mods`). Taking
+  `rpi-eeprom` out also takes full Perl and binutils with it.
 - **No apt package lists** in the image (`export-image/02-set-sources`): run `apt update` before
   installing anything on the dash.
 - **Tighter partitions:** the boot partition is 128MiB (`BOOT_SIZE_MB` in `config`, a setting
