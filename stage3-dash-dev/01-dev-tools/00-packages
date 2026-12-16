@@ -1,0 +1,4 @@
+# Building and debugging the dash on the Pi. The runtime image (stage2-dash-hw) has none of this.
+build-essential cmake pkg-config git gdb
+# -dev packages for what the dash links against (the runtime libraries are in stage2-dash-hw)
+libdrm-dev libgbm-dev libegl-dev libgles-dev libsensors-dev libgps-dev

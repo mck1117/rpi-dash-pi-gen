@@ -20,13 +20,13 @@
 #                     on_chroot running its heredoc directly with bash
 #   NN-run-chroot.sh  run directly with bash
 #
-# Only the dash's own stages are allowed (stage2-dash-hw, stage2-racecapture). The stock pi-gen
+# Only the dash's own stages are allowed (stage2-dash-hw, stage3-dash-dev). The stock pi-gen
 # stages bootstrap the system and overwrite boot files such as cmdline.txt, which on a live Pi
 # can leave it unbootable.
 
 set -euo pipefail
 
-ALLOWED_STAGES=(stage2-dash-hw stage2-racecapture)
+ALLOWED_STAGES=(stage2-dash-hw stage3-dash-dev)
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 

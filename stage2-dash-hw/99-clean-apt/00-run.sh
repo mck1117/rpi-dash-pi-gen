@@ -9,6 +9,11 @@
 # again, so that transient ~300MB (plus any upgrades) has to fit in the partition's margin
 # (20% + 200MiB, ~400MiB here). A build failing there with "No space left on device" means the
 # margin needs raising (ROOT_MARGIN in export-image/prerun.sh).
+#
+# Image builds only: on a live Pi (apply-on-pi.sh, ROOTFS_DIR empty) there's no image to size,
+# and deleting the lists would just make the next apt install fail until "apt update".
+[ -n "${ROOTFS_DIR}" ] || exit 0
+
 on_chroot << CHROOT
 	apt-get clean
 CHROOT

@@ -1,6 +1,6 @@
 ssh less fbset sudo psmisc strace ed ncdu
 console-setup keyboard-configuration debconf-utils parted
-build-essential bash-completion pkg-config
+bash-completion
 python-is-python3
 v4l-utils
 gpiod python3-libgpiod

@@ -8,6 +8,19 @@ platform lives here**, and the app repo only builds the dash and installs its ow
 (`./install.sh` there). GPS, time sync and CAN are platform, because they're the box's
 peripherals, whatever software uses them.
 
+## Two images
+
+Each build exports two images from stacked stages:
+
+- **`-dash`** (`stage2-dash-hw`): the runtime image for the car. Everything the dash needs to
+  run, including the shared libraries it links against, and no compiler or `-dev` packages.
+- **`-dash-dev`** (`stage3-dash-dev`): the same plus the toolchain (`build-essential`, `cmake`,
+  `git`, `gdb`) and the `-dev` packages for building the dash on the Pi. For the bench.
+
+A library the dash starts linking against needs its runtime package in `stage2-dash-hw/00-deps`
+and its `-dev` package in `stage3-dash-dev/01-dev-tools`; anything only in the dev image is
+missing on the car.
+
 ## What the platform provides
 
 This is the contract the dash software relies on:
@@ -28,7 +41,7 @@ This is the contract the dash software relies on:
 | Step | What it does |
 |---|---|
 | `stage1/00-boot-files/files/config.txt` | Boot config: CAN, UARTs, display, USB host mode, PPS, RTC charging (commented) |
-| `stage2-dash-hw/00-deps` | Packages (gpsd, chrony, can-utils, bluez, ...), removing what the dash doesn't need (including systemd-timesyncd, replaced by chrony) |
+| `stage2-dash-hw/00-deps` | Packages (gpsd, chrony, can-utils, bluez, the dash's runtime libraries, ...), removing what the dash doesn't need (including systemd-timesyncd, replaced by chrony) |
 | `stage2-dash-hw/01-disable-gbe` | Gigabit-Ethernet-disabling overlay |
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
@@ -37,6 +50,9 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 | `stage2-dash-hw/07-resize-root` | Grows the root partition and filesystem to fill the eMMC on first boot, without an initramfs |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
+| `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
+| `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |
+| `stage3-dash-dev/99-clean-apt` | The same as `stage2-dash-hw`'s; both do nothing on a live Pi (`apply-on-pi.sh`) |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
 
