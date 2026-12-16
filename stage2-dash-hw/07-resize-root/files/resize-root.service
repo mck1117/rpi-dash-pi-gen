@@ -1,0 +1,19 @@
+[Unit]
+Description=Grow root partition and filesystem to fill the disk (first boot)
+# Only while cmdline.txt still has "resize"; resize-root.sh removes it when done.
+ConditionKernelCommandLine=resize
+DefaultDependencies=no
+After=systemd-remount-fs.service
+RequiresMountsFor=/boot/firmware
+# Finish before anything that sizes itself from the free space on /
+Before=systemd-growfs-root.service rpi-resize.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/resize-root.sh
+
+[Install]
+WantedBy=sysinit.target
