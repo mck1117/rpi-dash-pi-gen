@@ -1,0 +1,23 @@
+# Files dpkg never unpacks on the dash (installed by stage0/00-dpkg-excludes).
+# This applies to every package installed or upgraded afterwards, on the device too.
+
+# Documentation, man pages and translations: nobody reads them on the dash. Copyright
+# files stay, for the licences.
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+
+# Pi 5 / CM5 only. Its boot firmware lives in the EEPROM, so the start*.elf, fixup*.dat
+# and bootcode.bin that raspi-firmware copies to /boot/firmware for older Pis go unused.
+path-exclude=/usr/lib/raspi-firmware/start*.elf
+path-exclude=/usr/lib/raspi-firmware/fixup*.dat
+path-exclude=/usr/lib/raspi-firmware/bootcode.bin
+# EEPROM images: the Pi 4's, and the Pi 5's "latest" channel. rpi-eeprom-update uses
+# FIRMWARE_RELEASE_STATUS="default" (/etc/default/rpi-eeprom-update); switching to
+# "latest" needs this line removed and rpi-eeprom reinstalled.
+path-exclude=/usr/lib/firmware/raspberrypi/bootloader-2711/*
+path-exclude=/usr/lib/firmware/raspberrypi/bootloader-2712/latest/*

@@ -35,6 +35,8 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
+| `stage2-dash-hw/07-resize-root` | Grows the root partition and filesystem to fill the eMMC on first boot, without an initramfs |
+| `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
 
@@ -48,6 +50,32 @@ Each file explains itself; the GPS step's `00-run.sh` has an overview of its fil
 - **`config.txt` is the whole boot config,** copied from the car and commented where a setting
   is non-obvious (PCIe slot off for boot time, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
   RTC cell's charging line). Steps don't append to it.
+
+## Trimmed from stock pi-gen
+
+The image is Pi 5 / CM5 only and has no use for much of what stock Raspberry Pi OS Lite ships,
+so some of the stock stages are edited rather than undone later:
+
+- **One kernel, no initramfs:** `stage0/02-firmware` installs only `linux-image-rpi-2712`,
+  without the Pi 3/4 (`rpi-v8`) kernel or either set of headers. A placeholder package
+  (`dash-no-initramfs`) provides `linux-initramfs-tool` for the kernel's dependency, so
+  `initramfs-tools` is never installed and no initramfs is built; `config.txt` doesn't load one.
+- **dpkg path excludes** (`stage0/00-dpkg-excludes`, in place before anything past debootstrap
+  is installed): no docs (copyright files stay), man pages, info, translations, older Pis' boot
+  blobs, the Pi 4's EEPROM images or the Pi 5's `latest` EEPROM channel. These apply on the
+  device too.
+- **Wi-Fi firmware:** only `firmware-brcm80211` (the CM5's own radio) in `stage2/02-net-tweaks`.
+- **Stock extras dropped** from `stage2/01-sys-tweaks`: `mkvtoolnix`, `rpicam-apps-lite` (and
+  the libcamera / TensorFlow Lite stack under it; there's no camera), `cifs-utils`, `ntfs-3g`,
+  `udisks2`, the Pi 500 keyboard tools, `gdb`, `manpages-dev`, `rpi-connect-lite`,
+  `apt-listchanges` (it reads changelogs from the excluded docs, and fetches each one instead).
+- **Large Recommends purged** in `stage2-dash-hw/00-deps`: `mesa-vulkan-drivers`, `iso-codes`, `sq`.
+- **No apt package lists** in the image (`export-image/02-set-sources`): run `apt update` before
+  installing anything on the dash.
+- **Tighter partitions:** the boot partition is 128MiB (`BOOT_SIZE_MB` in `config`, a setting
+  added to `build.sh`; stock is 512MiB), and `stage2-dash-hw/99-clean-apt` drops apt's lists and
+  caches before `export-image` measures the root filesystem, so they don't inflate the root
+  partition. First boot grows root to fill the eMMC either way.
 
 ## Changing a platform piece without reflashing
 

@@ -226,6 +226,9 @@ export GIT_HASH=${GIT_HASH:-"$(git rev-parse HEAD)"}
 
 export PUBKEY_SSH_FIRST_USER
 
+# Boot (FAT) partition size in MiB; images below ~128.5MiB get FAT16 (export-image/prerun.sh)
+export BOOT_SIZE_MB="${BOOT_SIZE_MB:-512}"
+
 export CLEAN
 export APT_PROXY
 export TEMP_REPO

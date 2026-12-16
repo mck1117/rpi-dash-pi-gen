@@ -8,3 +8,5 @@ apt-get update
 apt-get -y dist-upgrade --auto-remove --purge
 apt-get clean
 EOF
+# Ship without package lists (~150MB): run "apt update" on the dash before installing anything.
+find "${ROOTFS_DIR}/var/lib/apt/lists/" -type f -delete

@@ -7,7 +7,10 @@ BMAP_FILE="${STAGE_WORK_DIR}/${IMG_FILENAME}${IMG_SUFFIX}.bmap"
 OS_JSON_FILE="${STAGE_WORK_DIR}/${IMG_FILENAME}${IMG_SUFFIX}.os.json"
 
 on_chroot <<- EOF
-	update-initramfs -k all -c
+	# The dash image has no initramfs-tools (stage0/02-firmware)
+	if hash update-initramfs 2>/dev/null; then
+		update-initramfs -k all -c
+	fi
 	if hash hardlink 2>/dev/null; then
 		hardlink -t /usr/share/doc
 	fi

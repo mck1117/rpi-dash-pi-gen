@@ -1,6 +1,6 @@
 ssh less fbset sudo psmisc strace ed ncdu
 console-setup keyboard-configuration debconf-utils parted
-build-essential manpages-dev bash-completion gdb pkg-config
+build-essential bash-completion pkg-config
 python-is-python3
 v4l-utils
 gpiod python3-libgpiod
@@ -16,7 +16,6 @@ usbutils
 dosfstools
 rpi-swap rpi-loop-utils
 raspberrypi-sys-mods
-apt-listchanges
 usb-modeswitch
 libpam-chksshpwd
 rpi-update
@@ -26,18 +25,13 @@ htop
 man-db
 ssh-import-id
 ethtool
-ntfs-3g
 pciutils
 rpi-eeprom
 raspi-utils
-udisks2
 unzip zip p7zip-full
 file
 kms++-utils
 python3-venv
 bluez bluez-firmware
-rpi-keyboard-config
-rpi-keyboard-fw-update
 rpi-usb-gadget modemmanager-
-rpi-connect-lite
 rpifwcrypto
