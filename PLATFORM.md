@@ -25,8 +25,8 @@ This is the contract the dash software relies on:
 
 | Step | What it does |
 |---|---|
-| `stage1/00-boot-files/files/config.txt` | Boot config: CAN, UARTs, display, PPS |
-| `stage2-dash-hw/00-deps` | Packages (gpsd, chrony, can-utils, ...), removing what the dash doesn't need (including systemd-timesyncd, replaced by chrony) |
+| `stage1/00-boot-files/files/config.txt` | Boot config: CAN, UARTs, display, USB host mode, PPS, RTC charging (commented) |
+| `stage2-dash-hw/00-deps` | Packages (gpsd, chrony, can-utils, bluez, ...), removing what the dash doesn't need (including systemd-timesyncd, replaced by chrony) |
 | `stage2-dash-hw/01-disable-gbe` | Gigabit-Ethernet-disabling overlay |
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
@@ -34,6 +34,17 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
 
 Each file explains itself; the GPS step's `00-run.sh` has an overview of its files.
+
+## Board notes
+
+- **USB must be in host mode** (`dtoverlay=dwc2,dr_mode=host` in `config.txt`). D+/D- are swapped
+  on the board, so the USB-C port is the only working one, and it has to be host. That makes
+  `02-serial-gadget-tty` (a login console over the USB serial gadget, which needs peripheral
+  mode) inert on this board; it's kept for hardware where peripheral mode works.
+- **Bluetooth is kept** (`disable-bt` commented out, `bluez` installed) for BLE TPMS sensors.
+- **`config.txt` is the whole boot config,** copied from the car and commented where a setting
+  is non-obvious (PCIe slot off for boot time, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
+  RTC cell's charging line). Steps don't append to it.
 
 ## Changing a platform piece without reflashing
 

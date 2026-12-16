@@ -63,7 +63,7 @@
 #   CFG-MSGOUT-UBX_NAV_EOE_UART1     1       (every epoch: end-of-epoch marker for gpsd)
 #   CFG-MSGOUT-UBX_NAV_SAT_UART1     ~1 Hz   (satellite list; the value is in epochs, so it
 #                                             is set to match the chosen rate)
-#   CFG-MSGOUT-UBX_NAV_{SIG,POSECEF,VELECEF,DOP,TIMEGPS}_UART1   0
+#   CFG-MSGOUT-UBX_NAV_{SIG,POSECEF,VELECEF,DOP,TIMEGPS,TIMELS}_UART1   0
 #                                            (what gpsd's u-blox driver enables when it isn't
 #                                             passive; seen left over at 10 Hz, ~3.6 kB/s)
 #   CFG-SIGNAL-GPS_ENA / _L1CA_ENA   1
@@ -118,6 +118,7 @@ DISABLE_CONFIG=(
     "CFG-MSGOUT-UBX_NAV_VELECEF_UART1 0"
     "CFG-MSGOUT-UBX_NAV_DOP_UART1 0"
     "CFG-MSGOUT-UBX_NAV_TIMEGPS_UART1 0"
+    "CFG-MSGOUT-UBX_NAV_TIMELS_UART1 0"
 )
 
 # Constellation selection. Order matters when it's applied to a running receiver: GPS is
