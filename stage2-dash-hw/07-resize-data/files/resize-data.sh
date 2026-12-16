@@ -1,9 +1,10 @@
 #!/bin/sh
-# Grow the partition holding / to the end of its disk, then grow ext4 to match, online.
+# Grow the partition holding /data (the last one) to the end of its disk, then grow ext4 to
+# match, online.
 set -eu
 
-# Resolve via the mounted device number: findmnt/df can report /dev/root, which has no node.
-SYS="$(readlink -f "/sys/dev/block/$(mountpoint -d /)")"
+# Resolve via the mounted device number, which works whatever the device is called
+SYS="$(readlink -f "/sys/dev/block/$(mountpoint -d /data)")"
 PART_NUM="$(cat "$SYS/partition")"
 PART="/dev/$(basename "$SYS")"
 DISK="/dev/$(basename "$(dirname "$SYS")")"
@@ -18,6 +19,7 @@ partx -u -n "$PART_NUM" "$DISK"
 
 resize2fs "$PART"
 
-# Done: drop the trigger so this (a no-op now anyway) doesn't run on later boots.
+# Done: drop the trigger so this (a no-op now anyway) doesn't run on later boots. The unit's
+# enablement can't be changed for good here (/etc is on the overlay's tmpfs); the condition on
+# "resize" is what keeps it from running again.
 sed -i 's/ resize\b//' /boot/firmware/cmdline.txt
-systemctl --no-reload disable resize-root.service

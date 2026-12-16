@@ -1,0 +1,18 @@
+[Unit]
+Description=Grow the data partition and filesystem to fill the disk (first boot)
+# Only while cmdline.txt still has "resize"; resize-data.sh removes it when done.
+ConditionKernelCommandLine=resize
+# dash-init mounts /data before systemd starts; without it there's nothing to grow
+ConditionPathIsMountPoint=/data
+DefaultDependencies=no
+RequiresMountsFor=/boot/firmware
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/resize-data.sh
+
+[Install]
+WantedBy=sysinit.target

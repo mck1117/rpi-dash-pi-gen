@@ -1,0 +1,15 @@
+[Unit]
+Description=Generate SSH host keys in /var/lib/ssh-host-keys (kept on /data)
+Before=ssh.service
+# ed25519 is generated last, so a run cut short by a power cut is redone in full
+ConditionPathExists=!/var/lib/ssh-host-keys/ssh_host_ed25519_key
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sh -c 'rm -f /var/lib/ssh-host-keys/ssh_host_*'
+ExecStart=/usr/bin/ssh-keygen -q -t rsa -b 3072 -N "" -f /var/lib/ssh-host-keys/ssh_host_rsa_key
+ExecStart=/usr/bin/ssh-keygen -q -t ecdsa -N "" -f /var/lib/ssh-host-keys/ssh_host_ecdsa_key
+ExecStart=/usr/bin/ssh-keygen -q -t ed25519 -N "" -f /var/lib/ssh-host-keys/ssh_host_ed25519_key
+
+[Install]
+WantedBy=ssh.service

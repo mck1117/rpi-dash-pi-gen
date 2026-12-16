@@ -7,6 +7,10 @@
 # image build stays the source of truth -- this runs the very same step scripts, with the live
 # system as the target instead of the image's root filesystem.
 #
+# On an image with the read-only root (stage2-dash-hw/08-overlay-root), / is an overlay with a
+# tmpfs on top: what this changes lasts until the next reboot, unless it's under a path in
+# /etc/dash-persist. To keep a change, commit it and reflash.
+#
 # Usage (on the Pi):
 #   sudo ./apply-on-pi.sh stage2-dash-hw/04-gps [stage2-dash-hw/03-start-can-device ...]
 #   sudo ./apply-on-pi.sh stage2-dash-hw          # every step of a stage, in order

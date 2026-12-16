@@ -36,6 +36,37 @@ This is the contract the dash software relies on:
   bridge on `/dev/ttyAMA2`) via `slcan.service`.
 - **The DSI display** through DRM/KMS, as `/dev/dri/by-path/platform-gpu-card`.
 - **The `pi` user.**
+- **Storage:** `/` resets to the image at every boot; `/data` and what's under `/home` persist
+  (see below). Write anything meant to last under `/data` or in `/home/pi`.
+
+## Storage: read-only root, overlay, /data
+
+| Partition | Filesystem | Size (`config`) | Mounted |
+|---|---|---|---|
+| 1 boot | FAT16 (type `0x0e`) | 128MiB (`BOOT_SIZE_MB`) | `/boot/firmware`, read-write |
+| 2 root | ext4, no journal | 2GiB fixed (`ROOT_SIZE_MB`) | read-only, as the overlay's lower layer |
+| 3 data | ext4 | 256MiB in the image (`DATA_SIZE_MB`), grown to fill the eMMC on first boot | `/data`, read-write |
+
+The kernel runs `dash-init` (`init=` in `cmdline.txt`) instead of systemd. It mounts `/` as an
+overlay of the read-only root partition with a tmpfs on top, mounts the data partition
+(`dash.data=` in `cmdline.txt`) on `/data`, bind-mounts the paths listed in `/etc/dash-persist`
+from `/data/state/<same path>`, then starts systemd. So:
+
+- **Everything written to `/` is in RAM and gone at reboot,** except the persisted paths. A
+  power cut can't damage the root partition: nothing ever writes to it.
+- **Persisted** (`/etc/dash-persist`): the machine ID, the saved clock, chrony's drift, Bluetooth
+  pairings, NetworkManager's connections and state, SSH host keys, the journal (capped at 64MB),
+  and `/home` (the dash checkout, its config and logs). Each is copied from the image the first
+  time it's needed.
+- **`/overlay/ro`** is the root partition as built; **`/overlay/rw/upper`** is what has changed
+  since boot.
+- **If something's wrong** with the data partition, `dash-init` still brings up the overlay and
+  nothing persists; if the overlay itself fails, systemd starts on the bare read-only root.
+  Either way it says why in the kernel log (`journalctl -k | grep dash-init`). To boot without
+  `dash-init` at all, remove `ro init=... dash.data=...` from `cmdline.txt` on the boot partition.
+
+Dev mode (a persistent overlay, for installing packages that survive a reboot) and A/B updates
+build on this; neither exists yet.
 
 ## Where things are
 
@@ -49,7 +80,8 @@ This is the contract the dash software relies on:
 | `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
-| `stage2-dash-hw/07-resize-root` | Grows the root partition and filesystem to fill the eMMC on first boot, without an initramfs |
+| `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |
+| `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, and what moves to `/data` with them: SSH host keys, the persistent journal's cap |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 | `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
 | `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |
@@ -98,10 +130,10 @@ so some of the stock stages are edited rather than undone later:
   installing anything on the dash. That update fetches arm64 lists only: no armhf foreign
   architecture (stock adds it for 32-bit packages) and no description translations
   (`stage0/00-configure-apt`), a third of stock's ~150MB.
-- **Tighter partitions:** the boot partition is 128MiB (`BOOT_SIZE_MB` in `config`, a setting
-  added to `build.sh`; stock is 512MiB), and `stage2-dash-hw/99-clean-apt` drops apt's lists and
-  caches before `export-image` measures the root filesystem, so they don't inflate the root
-  partition. First boot grows root to fill the eMMC either way.
+- **Partitions:** boot, root and data sizes are settings (`BOOT_SIZE_MB`, `ROOT_SIZE_MB`,
+  `DATA_SIZE_MB` in `config`, added to `build.sh`; stock has a 512MiB boot partition and a root
+  sized to its contents, grown on first boot). The root partition's unused space is never written
+  in the image file, so it costs nothing in the download or a bmap flash.
 
 ## Changing a platform piece without reflashing
 
@@ -114,7 +146,9 @@ sudo systemctl restart gpsd        # re-runs configure-gps first
 ```
 
 It runs the same step scripts the image build does, with the live system as the target (see the
-script's header). Only the dash's own stages can be applied this way; the stock pi-gen stages
+script's header). With the read-only root, what it changes lands in the overlay's tmpfs and lasts
+until the next reboot (unless it's under a persisted path), which suits trying things out: to
+keep a change, commit it here and reflash. Only the dash's own stages can be applied this way; the stock pi-gen stages
 would overwrite boot files such as `cmdline.txt`. The image stays the source of truth: commit
 the change here, and the next image has it.
 
