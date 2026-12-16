@@ -6,27 +6,10 @@
 # nohdmi/noaudio: the only output is the DSI panel, so skip binding both HDMI
 # controllers, their audio cards and their CEC input devices.
 dtoverlay=vc4-kms-v3d,nohdmi,noaudio
-max_framebuffers=2
 
 # Don't have the firmware create an initial video= setting in cmdline.txt.
 # Use the kernel's default instead.
 disable_fw_kms_setup=1
-
-# Run in 64-bit mode
-arm_64bit=1
-
-# Disable compensation for displays with overscan
-disable_overscan=1
-
-# arm_boost is a Pi 4 / CM4 knob (1.5 -> 1.8GHz) and does nothing on CM5.
-# BCM2712 already runs at its stock arm_freq of 2400MHz.
-#arm_boost=1
-
-[cm4]
-# Enable host mode on the 2711 built-in XHCI USB controller.
-# This line should be removed if the legacy DWC2 controller is required
-# (e.g. for USB device mode) or if USB support is not required.
-otg_mode=1
 
 [cm5]
 dtoverlay=dwc2,dr_mode=host
@@ -43,8 +26,7 @@ dtoverlay=nospi10
 #dtparam=pciex1
 #dtparam=pciex1_gen=3
 
-# Enable CAN
-dtparam=spi=on
+# Enable CAN (the overlay enables SPI0 itself; dtparam=spi=on would only add an unused spidev)
 dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=20
 #dtoverlay=mcp251xfd,spi0-0,oscillator=20000000,interrupt=20
 
@@ -71,11 +53,11 @@ display_auto_detect=0
 # Hold the regulator on while the system is running
 dtoverlay=gpio-poweroff,gpiopin=2,active_low=1
 
-# Enable UART2 for STM32 communication
-dtoverlay=uart2
+# Enable UART2 (GPIO 4-5) for STM32 communication
+dtoverlay=uart2-pi5
 
-# Enable UART4 for GPS communication
-dtoverlay=uart4
+# Enable UART4 (GPIO 12-13) for GPS communication
+dtoverlay=uart4-pi5
 
 # Enable LM75 temperature sensors
 #dtparam=i2c_arm=on
