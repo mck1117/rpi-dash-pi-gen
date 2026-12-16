@@ -1,0 +1,9 @@
+# Point /dev/dri/by-path/platform-gpu-card at the CM5's DSI display controller.
+#
+# raylib's DRM backend opens /dev/dri/by-path/platform-gpu-card first. That's normally vc4,
+# but the panel is on the RP1 DSI controller, and with HDMI disabled (or nothing plugged into
+# it) vc4 has no connected outputs, so raylib fails with "No suitable DRM connector found".
+# link_priority wins the symlink over the default by-path rule that points it at vc4.
+#
+# On hardware without this DSI device the rule doesn't match and nothing changes.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]", KERNELS=="1f00130000.dsi", SYMLINK+="dri/by-path/platform-gpu-card", OPTIONS+="link_priority=100"
