@@ -20,13 +20,18 @@ below.
 To install the required dependencies for `pi-gen` you should run:
 
 ```bash
-apt install coreutils quilt parted qemu-user-static debootstrap zerofree zip \
-dosfstools e2fsprogs libarchive-tools libcap2-bin grep rsync xz-utils file git curl bc \
+apt install coreutils quilt parted qemu-user-binfmt debootstrap zerofree zip \
+dosfstools e2fsprogs libcap2-bin grep rsync xz-utils file git curl bc \
 gpg pigz xxd arch-test bmap-tools kmod
 ```
 
 The file `depends` contains a list of tools needed.  The format of this
 package is `<tool>[:<debian-package>]`.
+
+qemu is only used outside a native build environment, which is not supported. If
+you do build that way on a distribution whose `qemu-user` binaries are still
+dynamically linked, install `qemu-user-static` instead of `qemu-user-binfmt`, or
+the chroot will fail.
 
 ## Getting started with building your images
 
@@ -55,7 +60,7 @@ environment variables.
 
 The following environment variables are supported:
 
- * `IMG_NAME` (Default: `raspios-$RELEASE-$ARCH`, for example: `raspios-trixie-armhf`)
+ * `IMG_NAME` (Default: `raspios-$RELEASE-$ARCH`, for example: `raspios-trixie-arm64`)
 
    The name of the image to build with the current stage directories. Use this
    variable to set the root name of your OS, eg `IMG_NAME=Frobulator`.
@@ -106,7 +111,7 @@ The following environment variables are supported:
 
  * `DEPLOY_DIR`  (Default: `$BASE_DIR/deploy`)
 
-   Output directory for target system images and NOOBS bundles.
+   Output directory for target system images.
 
  * `DEPLOY_COMPRESSION` (Default: `zip`)
 
@@ -185,6 +190,14 @@ The following environment variables are supported:
    Disable the renaming of the first user during the first boot. This make it so `FIRST_USER_NAME`
    stays activated. `FIRST_USER_PASS` must be set for this to work. Please be aware of the implied
    security risk of defining a default username and password for your devices.
+
+ * `PASSWORDLESS_SUDO` (Default: `0`)
+
+   Setting to `1` will enable passwordless sudo for the first user. This allows
+   the user to run commands with sudo without entering a password. Note that
+   this is a security risk and should only be enabled if you understand the
+   implications. The user will still be able to use sudo with a password even
+   when this is set to `0`.
 
  * `WPA_COUNTRY` (Default: unset)
 
@@ -276,7 +289,7 @@ The following process is followed to build images:
        be interrupted with a bash session, allowing an opportunity to create/revise
        the patches.
 
-  * If the stage directory contains files called "EXPORT_NOOBS" or "EXPORT_IMAGE" then
+  * If the stage directory contains a file called "EXPORT_IMAGE" then
     add this stage to a list of images to generate
 
   * Generate the images for any stages that have specified them
@@ -320,12 +333,9 @@ After successful build, the build container is by default removed. This may be u
 PRESERVE_CONTAINER=1 ./build-docker.sh
 ```
 
-There is a possibility that even when running from a docker container, the
-installation of `qemu-user-static` will silently fail when building the image
-because `binfmt-support` _must be enabled on the underlying kernel_. An easy
-fix is to ensure `binfmt-support` is installed on the host machine before
-starting the `./build-docker.sh` script (or using your own docker build
-solution).
+No qemu is needed on the host. If the host's own `binfmt_misc` registration for
+arm64 does not work inside the container, the container registers the image's
+`qemu-aarch64` for the duration of the build.
 
 ### Passing arguments to Docker
 
@@ -444,7 +454,7 @@ kernel module.
 You may see one of the following errors:
 
 ```
-update-binfmts: warning: Couldn't load the binfmt_misc module.
+arm64: not supported on this machine/kernel
 ```
 ```
 W: Failure trying to run: chroot "/pi-gen/work/test/stage0/rootfs" /bin/true
@@ -452,13 +462,8 @@ and/or
 chroot: failed to run command '/bin/true': Exec format error
 ```
 
-To resolve this, ensure that the following files are available (install them if necessary):
-
-```
-/lib/modules/$(uname -r)/kernel/fs/binfmt_misc.ko
-/usr/bin/qemu-aarch64-static
-```
-
-You may also need to load the module by hand - run `modprobe binfmt_misc`.
-
-If you are using WSL to build you may have to enable the service `sudo update-binfmts --enable`
+To resolve this, ensure that the module is available and loaded (`modprobe binfmt_misc`).
+For builds outside Docker, `qemu-user-binfmt` must also be installed and its interpreters
+registered (`ls /proc/sys/fs/binfmt_misc` should list `qemu-aarch64`); on distributions whose
+`qemu-user` binaries are still dynamically linked, install `qemu-user-static` instead.
+Docker builds need nothing else on the host.

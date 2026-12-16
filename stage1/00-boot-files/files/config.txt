@@ -32,6 +32,9 @@ otg_mode=1
 dtoverlay=dwc2,dr_mode=peripheral
 dtoverlay=vc4-kms-dsi-ili9881-7inch,dsi1,rotation=270
 
+[pi5]
+dtoverlay=nospi10
+
 [all]
 # Force PCIe gen 3 (faster NVME)
 dtparam=pciex1
