@@ -95,7 +95,9 @@ so some of the stock stages are edited rather than undone later:
   and `rpi-eeprom` and `ssh-import-id` (both recommended by `raspberrypi-sys-mods`). Taking
   `rpi-eeprom` out also takes full Perl and binutils with it.
 - **No apt package lists** in the image (`export-image/02-set-sources`): run `apt update` before
-  installing anything on the dash.
+  installing anything on the dash. That update fetches arm64 lists only: no armhf foreign
+  architecture (stock adds it for 32-bit packages) and no description translations
+  (`stage0/00-configure-apt`), a third of stock's ~150MB.
 - **Tighter partitions:** the boot partition is 128MiB (`BOOT_SIZE_MB` in `config`, a setting
   added to `build.sh`; stock is 512MiB), and `stage2-dash-hw/99-clean-apt` drops apt's lists and
   caches before `export-image` measures the root filesystem, so they don't inflate the root

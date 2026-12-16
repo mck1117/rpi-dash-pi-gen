@@ -1,0 +1,2 @@
+// Installed by stage0/00-configure-apt: don't download package-description translations.
+Acquire::Languages "none";
