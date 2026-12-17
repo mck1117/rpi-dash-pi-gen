@@ -6,3 +6,5 @@ bluez bluez-firmware
 # Listed explicitly: nothing else here would pull them in. Their -dev packages are in
 # stage3-dash-dev.
 libdrm2 libgbm1 libegl1 libegl-mesa0 libgles2 libsensors5 libgps30t64
+# The dash's web interface (raydash-web.service) runs on Node; the raydash package depends on it
+nodejs

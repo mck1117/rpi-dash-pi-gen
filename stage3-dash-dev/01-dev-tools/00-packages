@@ -2,6 +2,8 @@
 build-essential cmake pkg-config git gdb strace
 # -dev packages for what the dash links against (the runtime libraries are in stage2-dash-hw)
 libdrm-dev libgbm-dev libegl-dev libgles-dev libsensors-dev libgps-dev
+# Building the dash's web interface (install.sh): the runtime image has only nodejs
+npm
 # Bootloader EEPROM updates (rpi-eeprom-update), kept off the car's image
 rpi-eeprom
 # Stock Raspberry Pi OS conveniences the runtime image drops
