@@ -8,3 +8,5 @@ bluez bluez-firmware
 libdrm2 libgbm1 libegl1 libegl-mesa0 libgles2 libsensors5 libgps30t64
 # The dash's web interface (raydash-web.service) runs on Node; the raydash package depends on it
 nodejs
+# mDNS, so the dash answers to <hostname>.local (pi-dash.local)
+avahi-daemon

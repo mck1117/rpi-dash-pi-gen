@@ -2,7 +2,7 @@
 
 on_chroot << EOF
     # systemd-timesyncd: chrony replaces it (installing chrony should already have removed it)
-    apt remove avahi* wpasupplicant cloud-init systemd-timesyncd -y
+    apt remove cloud-init systemd-timesyncd -y
 
     # No swap on an appliance: 4GB is plenty, and under memory pressure an OOM-kill and service
     # restart beats the dash stalling. rpi-swap's default zram+file mode also parks a 2GB file on

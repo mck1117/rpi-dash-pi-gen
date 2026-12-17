@@ -3,3 +3,5 @@
 dnsmasq-base
 # dash-wifi-ap sets the regulatory domain with iw; the kernel loads the domains from wireless-regdb.
 iw wireless-regdb
+# NetworkManager runs the access point through wpa_supplicant: without it wlan0 stays unavailable.
+wpasupplicant
