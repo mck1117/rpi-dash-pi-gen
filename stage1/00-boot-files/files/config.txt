@@ -13,17 +13,22 @@ disable_fw_kms_setup=1
 
 [cm5]
 dtoverlay=dwc2,dr_mode=host
-dtoverlay=vc4-kms-dsi-ili9881-7inch,dsi1,rotation=270
+# The DSI panel's overlay isn't loaded here: its 5" and 7" versions need different ones, and
+# the firmware can't tell them apart on a CM5. dash-display.service (stage2-dash-hw/05-display)
+# works out which is fitted and loads it after boot. All it needs from here is the I2C bus on
+# the DSI connector, to read the panel's identity before the overlay is loaded.
+dtparam=i2c_csi_dsi=on
 
 [pi5]
 dtoverlay=nospi10
 
 [all]
-# External PCIe x1 slot (1000110000.pcie). Left disabled: there is no NVMe
-# fitted, root is on eMMC, and probing the empty slot costs ~344ms of kernel
-# boot before it reports "link down". RP1 is on 1000120000.pcie and is not
-# affected. Re-enable both lines if an NVMe is ever fitted.
-#dtparam=pciex1
+# External PCIe x1 slot (1000110000.pcie). Off: there is no NVMe fitted and root is on eMMC.
+# Left to its default (the CM5's device tree leaves the controller probing), the empty slot
+# costs ~345 ms of kernel boot waiting for a link that never comes up. Explicitly off, it isn't
+# probed at all. RP1 is on 1000120000.pcie and is not affected. Re-enable (dtparam=pciex1, and
+# pciex1_gen=3 for NVMe) if one is ever fitted.
+dtparam=pciex1=off
 #dtparam=pciex1_gen=3
 
 # Enable CAN (the overlay enables SPI0 itself; dtparam=spi=on would only add an unused spidev)

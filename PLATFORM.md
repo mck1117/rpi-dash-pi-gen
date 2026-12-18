@@ -34,7 +34,11 @@ This is the contract the dash software relies on:
   the clock is behind by about how long the car was off, but never goes backwards between boots.
 - **CAN interfaces** up: `can0` (MCP2515 on SPI) via systemd-networkd, and `slcan0` (the STM32
   bridge on `/dev/ttyAMA2`) via `slcan.service`.
-- **The DSI display** through DRM/KMS, as `/dev/dri/by-path/platform-gpu-card`.
+- **The DSI display** through DRM/KMS, as `/dev/dri/by-path/platform-gpu-card`: the Raspberry Pi
+  Touch Display 2, 5" or 7" (same 720x1280, different overlays). `dash-display.service` works out
+  which is fitted and loads its overlay after boot, before `dash.service` (which names it: ordered
+  after it, but only `Wants` it, so with no panel the dash still starts). A panel it can't identify gets
+  the 7"; `/data/display` containing `5inch` or `7inch` overrides it.
 - **A Wi-Fi access point** on `wlan0` (NetworkManager, `10.42.0.1/24`, DHCP for clients): SSID
   `raydash-` plus 4 random letters/digits (so neighbouring cars don't collide) and a random
   8-letter password, made on first boot, both in `/data/wifi-ap.conf`
@@ -102,7 +106,7 @@ A/B updates build on all this; they don't exist yet.
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
 | `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
-| `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4 |
+| `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4; `dash-display-init` + `dash-display.service`, which identify the panel and load its overlay at runtime (config.txt has none) |
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 | `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |
 | `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, `dash-dev`, and what moves to `/data` with them: SSH host keys, the persistent journal |
@@ -129,8 +133,16 @@ Each file explains itself; the GPS step's `00-run.sh` has an overview of its fil
   or not a two-letter code, 2.4 GHz channel 6 only. Set it to where the car is racing: the radio
   may only use that country's channels. Radar-detection (DFS) channels are never used, since the
   Pi's firmware can't do it as an access point.
+- **Kernel boot is trimmed to ~0.75 s** (from ~1.55 s), found with `initcall_debug` and sorting
+  the initcalls by duration. Two changes: `dtparam=pciex1=off` in `config.txt` (the empty
+  external PCIe slot was probed for ~345 ms), and `initcall_blacklist=init_kprobe_trace,init_blk_tracer`
+  in `cmdline.txt`. The second is a one-time ~470 ms wait in the first tracing initcall to run;
+  blacklisting one just moves it to the next, so both are listed. The cost is kprobe events and
+  `blktrace`, which nothing here uses. If a kernel update adds another tracing initcall that
+  takes the wait, boot gets ~470 ms slower again: re-run with `initcall_debug log_buf_len=8M`
+  appended to the command line and sort `dmesg` by "returned ... after N usecs".
 - **`config.txt` is the whole boot config,** copied from the car and commented where a setting
-  is non-obvious (PCIe slot off for boot time, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
+  is non-obvious (PCIe slot off, `nohdmi` vs the legacy `hdmi_*` lines, PPS, the
   RTC cell's charging line). Steps don't append to it.
 
 ## Trimmed from stock pi-gen
@@ -152,7 +164,6 @@ so some of the stock stages are edited rather than undone later:
   `udisks2`, the Pi 500 keyboard tools, `gdb`, `manpages-dev`, `rpi-connect-lite`, `man-db`
   (no man pages to show), `rpi-update` (pre-release kernels and firmware outside apt), and
   `apt-listchanges` (it reads changelogs from the excluded docs, and fetches each one instead).
-  `raspi-utils` is narrowed to `raspi-utils-core` (`vcgencmd`, `pinctrl`, ...).
 - **Moved to `stage3-dash-dev`:** `strace`, `file`, `p7zip-full`, `ssh-import-id`, `python3-venv`,
   `lua5.1`, `luajit`, and `rpi-eeprom`. The car's image doesn't update its own bootloader EEPROM:
   that's done on the bench, with the `-dash-dev` image or `apply-on-pi.sh stage3-dash-dev`.

@@ -21,7 +21,7 @@ rsync
 htop
 ethtool
 pciutils
-raspi-utils-core
+raspi-utils
 unzip zip
 kms++-utils
 bluez bluez-firmware

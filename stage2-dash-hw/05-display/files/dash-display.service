@@ -1,0 +1,23 @@
+[Unit]
+Description=DSI display: detect the panel and load its overlay
+# No panel overlay is in config.txt: this loads the right one (see dash-display-init). The
+# raydash package's dash.service orders itself after this unit, so the DRM device exists when
+# raylib opens it. /data, which holds the optional /data/display override, is mounted by dash-init
+# before systemd starts.
+#
+# It's on the dash's critical path, so it starts as early as it can rather than after
+# basic.target (what default dependencies would add): it needs only udev (the rule that points
+# platform-gpu-card at the panel), modules (i2c-dev), configfs (dtoverlay) and /data. That makes
+# the shutdown ordering ours to say.
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service systemd-modules-load.service sys-kernel-config.mount
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dash-display-init
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,246 @@
+#!/usr/bin/python3
+"""Bring up the DSI display: work out which panel is fitted, load its overlay.
+
+The Raspberry Pi Touch Display 2 comes in two sizes with the same pixels, 720x1280, but
+different overlays (vc4-kms-dsi-ili9881-5inch / -7inch: the panel's compatible string, which
+picks the driver's mode, and the touch size in mm). The firmware's display_auto_detect doesn't
+see the panel on a CM5, so config.txt can't pick the overlay, and one chosen there would be a
+setting that leaves the wrong panel dark if it's ever wrong. So no panel overlay is loaded at
+boot. This runs from dash-display.service, before dash.service, on every boot:
+
+  1. /data/display, if it holds "5inch" or "7inch": a manual choice, for a panel the probe
+     can't recognise. It's read every boot and removing the file undoes it, nothing is
+     remembered.
+  2. Else the panel's own identity: its MCU's ID register, read over the DSI connector's I2C bus
+     (see PANELS). It tells the 5inch from the 7inch.
+  3. Else the 7inch. A panel that can't be identified still gets the overlay that is known good.
+
+The overlay is loaded at runtime (dtoverlay): the CM5's DSI is driven by RP1's own DRM driver,
+not vc4, so the panel appears as a new DRM card with nothing to rebind, and the udev rule in
+90-dsi-display.rules then points /dev/dri/by-path/platform-gpu-card at it.
+
+Never unload a panel overlay at runtime (dtoverlay -r): the kernel warns about leaked nodes.
+Reboot to change panel.
+
+  dash-display-init            probe, choose, load, wait for the display
+  dash-display-init --dry-run  say what it would load, and why, without loading anything
+  dash-display-init --probe    print the panel's MCU registers and what it was taken for
+"""
+
+import fcntl
+import glob
+import os
+import subprocess
+import sys
+import time
+
+OVERLAY = "vc4-kms-dsi-ili9881-{}"
+ROTATION = 270
+DEFAULT = "7inch"
+SIZES = ("5inch", "7inch")
+OVERRIDE = "/data/display"
+
+# The RP1 I2C controller wired to the DSI1 connector. config.txt turns it on (dtparam=i2c_csi_dsi),
+# so it can be read before any panel overlay is loaded.
+DSI_I2C = "1f00070000.i2c"
+MCU_ADDR = 0x45  # the panel's microcontroller / regulator; answers before the overlay is loaded.
+# (The Goodix touch controller at 0x5d is unpowered until the overlay's regulator driver runs.)
+
+# The panel's identity: the MCU's ID register, low nibble, as the kernel's rpi-panel-v2-regulator
+# driver reads it (drivers/regulator/rpi-panel-v2-regulator.c, REG_ID). Both sizes identify
+# themselves, so this works before any overlay is loaded. 0x0a is the 10.1": a different
+# resolution and overlay, not handled here, so it's "not recognised" and gets the default.
+# (Registers 0x02 and 0x03 are power-on and PWM: state, they change when the overlay loads.)
+REG_ID = 0x01
+PANELS = {
+    0x01: "7inch",
+    0x04: "7inch",  # old
+    0x08: "5inch",  # old
+    0x09: "5inch",
+}
+
+TOUCH_ADDR = 0x5D  # the Goodix GT911 touch controller
+GOODIX_DRIVER = "/sys/bus/i2c/drivers/Goodix-TS"
+GPU_CARD = "/dev/dri/by-path/platform-gpu-card"
+
+I2C_SLAVE_FORCE = 0x0706
+
+
+def log(msg):
+    print(f"dash-display-init: {msg}", flush=True)
+
+
+def find_bus():
+    subprocess.run(["modprobe", "i2c-dev"], check=False)
+    for dev in sorted(glob.glob("/sys/class/i2c-dev/i2c-*")):
+        if DSI_I2C in os.path.realpath(os.path.join(dev, "device")):
+            return int(dev.rsplit("-", 1)[1])
+    return None
+
+
+def read_reg(bus, reg):
+    """One byte from the panel MCU, retried a few times: it may still be settling at boot."""
+    last = None
+    for _ in range(5):
+        try:
+            fd = os.open(f"/dev/i2c-{bus}", os.O_RDWR)
+            try:
+                fcntl.ioctl(fd, I2C_SLAVE_FORCE, MCU_ADDR)
+                os.write(fd, bytes([reg]))
+                return os.read(fd, 1)[0]
+            finally:
+                os.close(fd)
+        except OSError as e:
+            last = e
+            time.sleep(0.2)
+    raise last
+
+
+def probe():
+    """The panel's ID (low nibble of REG_ID), or None if there's no bus or nothing answers."""
+    bus = find_bus()
+    if bus is None:
+        log(f"no I2C bus {DSI_I2C} (is dtparam=i2c_csi_dsi in config.txt?)")
+        return None
+    try:
+        return read_reg(bus, REG_ID) & 0x0F
+    except OSError as e:
+        log(f"panel MCU 0x{MCU_ADDR:02x} on i2c-{bus} didn't answer: {e}")
+        return None
+
+
+def choose():
+    """(size, why)"""
+    try:
+        with open(OVERRIDE) as f:
+            want = f.read().strip()
+        if want in SIZES:
+            return want, f"{OVERRIDE}"
+        log(f"{OVERRIDE} says {want!r}, not one of {SIZES}: ignored")
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log(f"can't read {OVERRIDE}: {e}")
+
+    sig = probe()
+    if sig is None:
+        return DEFAULT, "panel not readable: default"
+    if sig in PANELS:
+        return PANELS[sig], f"panel ID 0x{sig:02x}"
+    return DEFAULT, f"panel ID 0x{sig:02x} not recognised: default"
+
+
+def display_up():
+    for c in glob.glob("/sys/class/drm/card*-DSI-*"):
+        try:
+            with open(os.path.join(c, "enabled")) as f:
+                if f.read().strip() == "enabled":
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def bind_touch():
+    """Make sure the touch controller's driver is bound.
+
+    The overlay creates the touch controller's I2C device and the display's at once, but the
+    controller is only powered once the DSI panel attaches, a moment after the driver first
+    probes it: that probe gets no acknowledgement (-121), fails for good, and there's no touch.
+    With the overlay in config.txt the kernel orders this out at boot, but loaded afterwards it
+    doesn't. Once the display is up the controller is powered, so bind the driver again.
+    """
+    bus = find_bus()
+    if bus is None:
+        return
+    dev = f"{bus}-{TOUCH_ADDR:04x}"
+    if not os.path.exists(f"/sys/bus/i2c/devices/{dev}"):
+        return  # no touch controller in this overlay
+    last = None
+    for _ in range(10):
+        if os.path.exists(f"/sys/bus/i2c/devices/{dev}/driver"):
+            return
+        try:
+            with open(f"{GOODIX_DRIVER}/bind", "w") as f:
+                f.write(dev)
+        except OSError as e:
+            last = e
+            time.sleep(0.5)
+    log(f"touch controller {dev} won't bind to its driver: {last}")
+
+
+def wait_symlink(deadline):
+    """Until udev has pointed platform-gpu-card at the DSI card (see 90-dsi-display.rules).
+
+    Not "udevadm settle": this runs early in boot, and settle would also wait for every other
+    device's coldplug event.
+    """
+    cards = [os.path.basename(c).split("-", 1)[0] for c in glob.glob("/sys/class/drm/card*-DSI-*")]
+    while time.monotonic() < deadline:
+        if os.path.basename(os.path.realpath(GPU_CARD)) in cards:
+            return
+        time.sleep(0.05)
+    log(f"{GPU_CARD} doesn't point at the DSI card")
+
+
+def load(size):
+    name = OVERLAY.format(size)
+    r = subprocess.run(["dtoverlay", name, f"rotation={ROTATION}"], capture_output=True, text=True)
+    if r.returncode != 0:
+        log(f"dtoverlay {name} failed: {(r.stdout + r.stderr).strip()}")
+        return False
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if display_up():
+            wait_symlink(deadline)
+            return True
+        time.sleep(0.1)
+    log(f"{name} loaded but no DSI connector came up")
+    return False
+
+
+def main(argv):
+    if "--probe" in argv:
+        bus = find_bus()
+        if bus is None:
+            log(f"no I2C bus {DSI_I2C}")
+            return 1
+        regs = []
+        for r in range(0x10):
+            try:
+                regs.append(f"{read_reg(bus, r):02x}")
+            except OSError:
+                regs.append("--")
+        print(f"MCU 0x{MCU_ADDR:02x} on i2c-{bus}, registers 0x00-0x0f: {' '.join(regs)}")
+        if regs[REG_ID] == "--":
+            return 1
+        pid = int(regs[REG_ID], 16) & 0x0F
+        print(f"panel ID (register 0x{REG_ID:02x} & 0x0f): 0x{pid:02x} -> {PANELS.get(pid, 'not recognised')}")
+        return 0
+
+    if display_up():
+        bind_touch()
+        log("a DSI display is already up: nothing to do")
+        return 0
+
+    size, why = choose()
+    log(f"{size} ({why})")
+    if "--dry-run" in argv:
+        return 0
+
+    if load(size):
+        bind_touch()
+        log(f"display up ({size})")
+        return 0
+    if size != DEFAULT:
+        log(f"falling back to {DEFAULT}")
+        if load(DEFAULT):
+            bind_touch()
+            log(f"display up ({DEFAULT})")
+            return 0
+    log("no display")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
