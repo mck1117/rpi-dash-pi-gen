@@ -8,6 +8,11 @@ platform lives here**, and the app repo only builds the dash and installs its ow
 (`./install.sh` there). GPS, time sync and CAN are platform, because they're the box's
 peripherals, whatever software uses them.
 
+The image can also ship the dash: put a `raydash_*_arm64.deb` (from the app's CI job
+`package-deb`, or its `deploy.sh --package-only`) in `stage2-dash-hw/10-raydash/files/` before
+building, and both images have it installed, with `dash.service` enabled. Without one, the build
+warns and the images have no dash.
+
 ## Two images
 
 Each build exports two images from stacked stages:
@@ -111,6 +116,7 @@ A/B updates build on all this; they don't exist yet.
 | `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |
 | `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, `dash-dev`, and what moves to `/data` with them: SSH host keys, the persistent journal |
 | `stage2-dash-hw/09-wifi-ap` | The Wi-Fi access point: `dash-wifi-ap` makes `/data/wifi-ap.conf` once; every boot, sets the regulatory domain from it, writes NetworkManager's connections (5 GHz, 2.4 GHz fallback) and turns NetworkManager's Wi-Fi on |
+| `stage2-dash-hw/10-raydash` | Installs the dash's `.deb` from `files/` (staged by hand, gitignored), if there is one |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 | `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
 | `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |

@@ -1,0 +1,2 @@
+# The raydash .deb to install, staged by hand (see ../00-run.sh); never committed
+*.deb
