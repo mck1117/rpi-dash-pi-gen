@@ -86,7 +86,7 @@ Settings applied (RAM + BBR):
   CFG-SIGNAL-SBAS_ENA / _L1CA_ENA  1       (WAAS/EGNOS)
   CFG-SIGNAL-GLO_ENA               0
   CFG-SIGNAL-BDS_ENA               0
-  CFG-NAVSPG-DYNMODEL              4       (Automotive)
+  CFG-NAVSPG-DYNMODEL              8       (Airborne <4g)
   CFG-RATE-NAV                     1       (1 solution per measurement epoch)
   CFG-RATE-MEAS                    50 ms (20 Hz) with high performance mode, else 100 ms (10 Hz)
 """
@@ -207,7 +207,7 @@ SIGNAL_CONFIG = [
 # Navigation settings. CFG-RATE-MEAS is handled separately and last: the receiver is held at
 # 1 Hz while being configured and jumps to full rate the moment that VALSET is applied.
 NAV_CONFIG = [
-    ("CFG-NAVSPG-DYNMODEL", 4),
+    ("CFG-NAVSPG-DYNMODEL", 8),
     ("CFG-RATE-NAV", 1),
 ]
 
