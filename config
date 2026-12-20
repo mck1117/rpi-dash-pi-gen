@@ -1,3 +1,5 @@
+# Also build.sh's default, but build-docker.sh requires it
+IMG_NAME='raspios-trixie-arm64'
 TARGET_HOSTNAME='pi-dash'
 FIRST_USER_NAME='pi'
 FIRST_USER_PASS='pi'
