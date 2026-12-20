@@ -1,0 +1,139 @@
+name: Build images
+
+# The -dash and -dash-dev images and their update files, built natively on arm64 (no qemu), with
+# the raydash .deb built from cm5-dash-app first and staged in stage2-dash-hw/10-raydash/files.
+
+on:
+  push:
+    branches: [arm64-rpi-dash]
+  pull_request:
+    branches: [arm64-rpi-dash]
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: cm5-dash-app branch, tag or commit to install
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The same build as cm5-dash-app's own package-deb job (see its .github/workflows/ci.yml):
+  # natively, in Debian trixie, to match the image's libraries
+  package-deb:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+
+    steps:
+      # Before checkout: without git in the container, actions/checkout falls back to a tarball
+      # with no history, and the package version comes from git.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake git pkg-config \
+            libdrm-dev libgbm-dev libegl-dev libgles-dev libsensors-dev libgps-dev \
+            nodejs npm
+
+      - name: Checkout cm5-dash-app
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/cm5-dash-app
+          ref: ${{ inputs.app_ref || 'main' }}
+          submodules: recursive
+          fetch-depth: 0 # full history: the version is 0.<commit count>+g<hash>
+
+      # The workspace belongs to the runner's user, not the container's root
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build and package
+        run: |
+          cmake -B build -DPLATFORM=DRM -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRAYDASH_WEB=ON
+          cmake --build build -j$(nproc) --target raydash raydash-web
+          cd build && cpack --config CPackConfig.cmake
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: raydash-deb
+          path: build/raydash_*.deb
+          if-no-files-found: error
+
+  image:
+    needs: package-deb
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage the dash package
+        uses: actions/download-artifact@v4
+        with:
+          name: raydash-deb
+          path: stage2-dash-hw/10-raydash/files
+
+      # The stages copy the rootfs and each image needs room too
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache
+          df -h .
+
+      # stage2 would otherwise export a stock -lite image too, which nothing uses
+      - name: Skip the -lite image
+        run: touch stage2/SKIP_IMAGES
+
+      # In a Debian trixie container, as the runner's Ubuntu is not a supported build host.
+      # IMG_DATE and friends come from config and build.sh.
+      - name: Build images
+        run: ./build-docker.sh
+
+      # build.sh only warns when there is no dash, so a missing update file must fail here
+      - name: Check outputs
+        run: |
+          ls -lh deploy
+          for suffix in dash dash-dev; do
+            ls deploy/image_*-"$suffix".zip deploy/*-"$suffix".update
+          done
+
+      # Already compressed, so don't compress again
+      - name: Upload -dash image and update
+        uses: actions/upload-artifact@v4
+        with:
+          name: dash-image
+          path: |
+            deploy/image_*-dash.zip
+            deploy/*-dash.update
+            deploy/*-dash.bmap
+            deploy/*-dash.info
+            deploy/*-dash.os.json
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload -dash-dev image and update
+        uses: actions/upload-artifact@v4
+        with:
+          name: dash-dev-image
+          path: |
+            deploy/image_*-dash-dev.zip
+            deploy/*-dash-dev.update
+            deploy/*-dash-dev.bmap
+            deploy/*-dash-dev.info
+            deploy/*-dash-dev.os.json
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: deploy/*.log
+          if-no-files-found: ignore
