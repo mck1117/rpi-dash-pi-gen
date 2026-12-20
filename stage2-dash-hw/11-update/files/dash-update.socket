@@ -1,0 +1,13 @@
+[Unit]
+Description=Update requests from the dash's web server
+
+[Socket]
+ListenStream=/run/dash-update.sock
+# The web server runs as pi
+SocketUser=pi
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

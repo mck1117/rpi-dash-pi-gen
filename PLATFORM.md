@@ -57,9 +57,13 @@ This is the contract the dash software relies on:
 
 | Partition | Filesystem | Size (`config`) | Mounted |
 |---|---|---|---|
-| 1 boot | FAT16 (type `0x0e`) | 128MiB (`BOOT_SIZE_MB`) | `/boot/firmware`, read-write |
-| 2 root | ext4, no journal | 2GiB fixed (`ROOT_SIZE_MB`) | read-only, as the overlay's lower layer |
-| 3 data | ext4 | 256MiB in the image (`DATA_SIZE_MB`), grown to fill the eMMC on first boot | `/data`, read-write |
+| 1 `dash-autoboot` | FAT16 | 32MiB | not mounted; `autoboot.txt` says which slot boots |
+| 2 `dash-boot-a`, 3 `dash-boot-b` | FAT16 | 128MiB each (`BOOT_SIZE_MB`) | the running slot's on `/boot/firmware`, read-write |
+| 4 `dash-root-a`, 5 `dash-root-b` | ext4, no journal | 2GiB each, fixed (`ROOT_SIZE_MB`) | the running slot's, read-only, as the overlay's lower layer |
+| 6 `dash-data` | ext4 | 256MiB in the image (`DATA_SIZE_MB`), grown to fill the eMMC on first boot | `/data`, read-write, shared by both slots |
+
+The table is GPT, and everything finds partitions by name (`PARTLABEL=`). Slot B is empty until the
+first update.
 
 The kernel runs `dash-init` (`init=` in `cmdline.txt`) instead of systemd. It mounts `/` as an
 overlay of the read-only root partition with a tmpfs on top, mounts the data partition
@@ -99,7 +103,39 @@ goes back to the image as built; the layer stays on `/data` for next time.
 - `dash-init` logs the dev layer it uses (`journalctl -k | grep dash-init`); without `/data`,
   dev mode falls back to the tmpfs.
 
-A/B updates build on all this; they don't exist yet.
+## Updates
+
+The whole system, OS and dash together, is updated from the dash's web page, without flashing. Each
+image build also makes `deploy/<image name>.update`: upload it under "System update", then press
+"Restart to finish". (A dash from before the two-slot layout has to be flashed once first, which
+wipes `/data`.)
+
+- **The upload is written straight to the slot that isn't running,** then read back and checked.
+  The running system isn't touched, and an upload cut short just has to be done again.
+- **The restart is a trial.** The bootloader's tryboot starts the new slot for one boot only. If
+  the dash, its web page and NetworkManager all stay up for 60 seconds, the new slot is kept.
+  If they don't within 3 minutes, the dash restarts into the old version. A hang or a kernel panic
+  resets it (hardware watchdog, `panic=10`), also into the old version, and so does cutting the
+  power before the minute is up. The page says what happened, and can try again.
+- **`/data` is shared,** so configs, logs, tracks and the Wi-Fi password carry over. Paths in
+  `/etc/dash-persist` keep their copy on `/data`: a newer image's version of those isn't picked up.
+- **The boot partition is replaced,** so hand edits to `config.txt` or `cmdline.txt` are lost, and
+  dev mode is off after an update.
+- **Older versions install the same way,** and so does `-dash-dev` over `-dash` or the other way round.
+- **Updates aren't signed.** Checksums catch damage, but anyone on the dash's network can install one.
+- **A dash that can't stay up can't be updated:** on a bench unit where `dash.service` keeps
+  failing (no screen, say), every update goes back.
+
+Over ssh: `sudo dash-update status`, and `sudo dash-update install - < file`, then
+`sudo dash-update restart`. The log is `journalctl -u 'dash-update*'`.
+
+The web server (`cm5-dash-app`) isn't root, so it passes the upload to `dash-update` through
+`/run/dash-update.sock`, and reads the outcome from `/data/update/state.json`. Those two, the file
+format and the scheme are described in `stage2-dash-hw/11-update/files/dash-update`. Its tests need
+neither root nor a Pi: `python3 stage2-dash-hw/11-update/test/test_dash_update.py`.
+
+**Not tried on a dash yet.** On the first one, check that it boots from GPT, that `/data` grows
+(`df -h /data`), then one good update and one that loses power during the trial minute.
 
 ## Where things are
 
@@ -117,6 +153,8 @@ A/B updates build on all this; they don't exist yet.
 | `stage2-dash-hw/08-overlay-root` | `dash-init`, `/etc/dash-persist`, `dash-dev`, and what moves to `/data` with them: SSH host keys, the persistent journal |
 | `stage2-dash-hw/09-wifi-ap` | The Wi-Fi access point: `dash-wifi-ap` makes `/data/wifi-ap.conf` once; every boot, sets the regulatory domain from it, writes NetworkManager's connections (5 GHz, 2.4 GHz fallback) and turns NetworkManager's Wi-Fi on |
 | `stage2-dash-hw/10-raydash` | Installs the dash's `.deb` from `files/` (staged by hand, gitignored), if there is one |
+| `stage2-dash-hw/11-update` | `dash-update`, its socket for the web server, and the unit that confirms or undoes an update after the restart |
+| `export-image/06-dash-update` | Makes the `.update` file from the finished image |
 | `stage2-dash-hw/99-clean-apt` | Drops apt's lists and caches so they don't inflate the image's root partition |
 | `stage3-dash-dev/00-apt-update` | Fetches the package lists `99-clean-apt` dropped, for the dev tools' install |
 | `stage3-dash-dev/01-dev-tools` | Toolchain and the dash's `-dev` packages |

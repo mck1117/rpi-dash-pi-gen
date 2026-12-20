@@ -12,7 +12,10 @@
 #                         grow ext4 online with resize2fs, all while /data is mounted. It then
 #                         strips "resize" from cmdline.txt so later boots skip it.
 #
-# sfdisk keeps the MBR disk ID, so the PARTUUIDs in cmdline.txt and fstab stay valid.
+# sfdisk keeps the partitions' names, which cmdline.txt and fstab find them by, and moves the backup
+# GPT to the end of the eMMC (in the image it's at the end of the image).
+#
+# Only after flashing: dash-update leaves "resize" out of the cmdline.txt it installs.
 #
 # rpi-resize.service (raspberrypi-sys-mods) is masked: it's stock's first-boot counterpart, and
 # although it never runs here (systemd never sees a first boot), its Wants= still starts

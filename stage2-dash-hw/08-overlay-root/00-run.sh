@@ -3,7 +3,7 @@
 # The read-only root, under an overlay, and /data. See files/dash-init for the boot side.
 #
 #   dash-init                   The kernel's init (cmdline.txt: "ro init=/usr/local/sbin/dash-init
-#                               dash.data=PARTUUID=..."). Mounts / as an overlay with a tmpfs
+#                               dash.data=PARTLABEL=..."). Mounts / as an overlay with a tmpfs
 #                               upper layer, mounts the data partition on /data and bind-mounts
 #                               the paths in dash-persist from it, then execs systemd.
 #   dash-persist                /etc/dash-persist: what survives a reboot.

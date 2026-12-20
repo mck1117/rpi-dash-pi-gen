@@ -12,6 +12,9 @@
 #                      Seeded from the image the first time, so they start as the image has them.
 #   /overlay/ro        The root partition as built, read-only.
 #   /overlay/rw/upper  What has changed on /.
+#   /boot/firmware     This slot's boot partition (A/B updates: dash-update). The root partition
+#                      booted, root= on the kernel command line, says which slot this is; fstab
+#                      is pointed at the boot partition to match, for systemd to mount.
 #
 # Dev mode (dash.dev=1 on the kernel command line; dash-dev turns it on and off): the upper
 # layer is /data/overlay/<build id>/ instead of a tmpfs, so everything written to / persists,
@@ -49,10 +52,12 @@ mount -t sysfs sysfs /sys || boot_plain "can't mount /sys"
 
 DATA_SPEC=
 DEV=
+SLOT=
 for arg in $(cat /proc/cmdline); do
 	case "$arg" in
 	dash.data=*) DATA_SPEC="${arg#dash.data=}" ;;
 	dash.dev=1) DEV=1 ;;
+	root=PARTLABEL=dash-root-[ab]) SLOT="${arg#root=PARTLABEL=dash-root-}" ;;
 	esac
 done
 
@@ -122,6 +127,16 @@ mount --move /overlay/ro "${NEW}/overlay/ro"
 mount --move /overlay/rw "${NEW}/overlay/rw"
 [ -n "${DATA_DEV}" ] && mount --move /data "${NEW}/data"
 
+# --- This slot's boot partition ------------------------------------------------------------
+# The image is the same whichever slot it's written to, and its fstab names slot A's. (In dev
+# mode, the changed fstab persists, and the same image can be in the other slot next time, so
+# this goes both ways.)
+
+if [ -n "${SLOT}" ] && ! grep -q "^PARTLABEL=dash-boot-${SLOT}[[:space:]]" "${NEW}/etc/fstab"; then
+	sed -i "s/^PARTLABEL=dash-boot-[ab]\([[:space:]]\)/PARTLABEL=dash-boot-${SLOT}\1/" "${NEW}/etc/fstab" ||
+		log "can't point fstab at slot ${SLOT}'s boot partition"
+fi
+
 # --- Persistent paths ----------------------------------------------------------------------
 
 if [ -n "${DATA_DEV}" ]; then
@@ -131,6 +146,14 @@ if [ -n "${DATA_DEV}" ]; then
 		mkdir -p "${STATE}/etc"
 		tr -d '-' < /proc/sys/kernel/random/uuid > "${STATE}/etc/machine-id.new" &&
 			mv "${STATE}/etc/machine-id.new" "${STATE}/etc/machine-id"
+	fi
+
+	# System users' numeric IDs can differ between images (they're given out in install order), so
+	# after an update the persisted copies may belong to the wrong one: match the image's again
+	NEW_IMAGE=
+	if ! cmp -s /etc/dash-build-id "${STATE}/build-id"; then
+		NEW_IMAGE=1
+		mkdir -p "${STATE}"
 	fi
 
 	while read -r line; do
@@ -148,6 +171,8 @@ if [ -n "${DATA_DEV}" ]; then
 			else
 				mkdir "${src}"
 			fi
+		elif [ -n "${NEW_IMAGE}" ] && [ -e "${path}" ]; then
+			chown --reference="${path}" "${src}"
 		fi
 		if [ ! -e "${dst}" ]; then
 			mkdir -p "$(dirname "${dst}")"
@@ -155,6 +180,7 @@ if [ -n "${DATA_DEV}" ]; then
 		fi
 		mount --bind "${src}" "${dst}" || log "can't bind ${path} from /data"
 	done < /etc/dash-persist
+	[ -n "${NEW_IMAGE}" ] && cp /etc/dash-build-id "${STATE}/build-id"
 fi
 
 # --- Hand over to systemd ------------------------------------------------------------------

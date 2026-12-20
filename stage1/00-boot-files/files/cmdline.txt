@@ -1,1 +1,1 @@
-root=ROOTDEV rootfstype=ext4 ro init=/usr/local/sbin/dash-init dash.data=DATADEV fsck.repair=yes rootwait quiet resize modules-load=dwc2,g_serial initcall_blacklist=init_kprobe_trace,init_blk_tracer
+root=PARTLABEL=dash-root-a rootfstype=ext4 ro init=/usr/local/sbin/dash-init dash.data=PARTLABEL=dash-data fsck.repair=yes rootwait panic=10 quiet resize modules-load=dwc2,g_serial initcall_blacklist=init_kprobe_trace,init_blk_tracer

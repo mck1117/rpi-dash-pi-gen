@@ -1,0 +1,13 @@
+[Unit]
+Description=Update request from the dash's web server
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/sbin/dash-update serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# The dash and its log come first
+Nice=10
+IOSchedulingClass=idle
+PrivateMounts=yes

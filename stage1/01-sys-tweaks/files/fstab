@@ -1,5 +1,6 @@
 proc            /proc           proc    defaults          0       0
-BOOTDEV  /boot/firmware  vfat    defaults          0       2
+# Slot A's; booted from slot B, dash-init changes this line to dash-boot-b
+PARTLABEL=dash-boot-a  /boot/firmware  vfat    defaults          0       2
 # No line for /: dash-init (on the kernel command line) mounts the read-only root partition
 # under an overlay before systemd starts, and /data with it. An entry here would have systemd
 # remount the overlay as ext4.

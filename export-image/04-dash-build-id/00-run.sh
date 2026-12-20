@@ -8,4 +8,6 @@
 # Image name and suffix, export time (UTC), then the git commit it was built from.
 BUILD_ID="${IMG_DATE}${IMG_SUFFIX}-$(date -u +%H%M%S)-${GIT_HASH:0:12}"
 echo "${BUILD_ID}" > "${ROOTFS_DIR}/etc/dash-build-id"
+# For the update file (06-dash-update), made after the image is unmounted
+echo "${BUILD_ID}" > "${STAGE_WORK_DIR}/dash-build-id"
 echo "dash build id: ${BUILD_ID}"

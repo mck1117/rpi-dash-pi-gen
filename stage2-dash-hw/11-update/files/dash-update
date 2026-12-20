@@ -1,0 +1,495 @@
+#!/usr/bin/python3
+"""dash-update: A/B updates of the whole system (OS and dash together).
+
+  dash-update status           The slots and the last update's state, as JSON
+  dash-update install [FILE]   Write an update (a .update file; stdin by default) to the other slot
+  dash-update restart          Restart into it, on trial
+  dash-update confirm          At boot (dash-update-confirm.service): keep or undo a trial
+  dash-update serve            One request on stdin/stdout (dash-update.socket, for the web page)
+
+There are two slots, A and B, each a boot and a root partition (export-image/prerun.sh has the
+layout). The system runs from one; an update is written over the other as it arrives, then checked
+by reading it back. The bootloader's "tryboot" starts the new slot for one boot only: whatever goes
+wrong in it, the next boot is the old slot again. If the dash and its web page stay up for a minute
+on the new slot, it's committed: autoboot.txt, on a partition of its own, is changed to make it the
+one that boots from then on.
+
+Nothing here touches the running slot, and autoboot.txt only changes at the commit, so power can go
+at any moment: the next boot is the old system until the commit, the new one after it.
+
+An update (made by export-image/06-dash-update) is a tar of, in this order:
+
+  manifest.json   {"format": 1, "compatible": "cm5-dash", "version": "<build id>",
+                   "images": {"boot": {"size": <bytes>, "sha256": "<hex>"}, "root": {...}}}
+  boot.img.gz     The boot partition (size and sha256 are of the uncompressed image)
+  root.img.gz     The root partition
+
+The order matters: it's read once, front to back, so it never needs storing. Updates aren't signed:
+the hashes catch damage, not tampering. Anyone who can reach the web page can install one.
+"""
+
+import contextlib
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zlib
+
+COMPATIBLE = "cm5-dash"
+PARTITIONS = "/dev/disk/by-partlabel"
+CMDLINE = "/proc/cmdline"
+BUILD_ID = "/etc/dash-build-id"
+DATA = "/data"
+STATE = "/data/update/state.json"
+LOCK = "/run/dash-update.lock"
+
+# The boot partitions' numbers, which is how the bootloader knows them
+BOOT_PARTITION = {"a": 2, "b": 3}
+
+CHUNK = 4 * 1024 * 1024
+# Flush this often while writing, so that gigabytes of dirty pages don't build up and then stall
+# the dash's log, which is on the same eMMC
+FLUSH_EVERY = 32 * 1024 * 1024
+
+# A trial is good once all of these have been up, without a restart, for HEALTHY_SECONDS. Not just
+# the dash: without the network and the web page there'd be no way to install a fix.
+HEALTHY_UNITS = ["dash.service", "raydash-web.service", "NetworkManager.service"]
+HEALTHY_URL = "http://127.0.0.1/api/status"
+HEALTHY_SECONDS = 60
+GIVE_UP_SECONDS = 180
+
+
+class UpdateError(Exception):
+    """Something to tell the person updating, in words for the web page."""
+
+
+def log(message):
+    print(f"dash-update: {message}", file=sys.stderr, flush=True)
+
+
+# --- State -------------------------------------------------------------------------------------
+# What happened with the last update, for the web page, which reads this file itself. "state":
+#
+#   installing   Being written to the other slot
+#   failed       It wasn't written (completely): the other slot isn't usable
+#   ready        Written and checked: a restart will try it
+#   trial        Restarted into it; not confirmed yet
+#   confirmed    Kept
+#   reverted     Tried, and went back. It's still in the other slot, and can be tried again
+#
+# With "slot" (the one the update is in), "version" (its build id), "message" (what went wrong)
+# and "time" (Unix). The new system reads what the old one wrote, so only ever add to this.
+
+
+def read_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(state, slot, version, message=None):
+    directory = os.path.dirname(STATE)
+    os.makedirs(directory, mode=0o755, exist_ok=True)
+    new = STATE + ".new"
+    with open(new, "w", encoding="utf-8") as f:
+        json.dump({"state": state, "slot": slot, "version": version, "message": message, "time": int(time.time())}, f)
+        f.flush()
+        os.fchmod(f.fileno(), 0o644)
+        os.fsync(f.fileno())
+    os.rename(new, STATE)
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    log(f"{state}: {version} in slot {slot}" + (f" ({message})" if message else ""))
+
+
+@contextlib.contextmanager
+def locked():
+    with open(LOCK, "w", encoding="utf-8") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise UpdateError("An update is already being installed or confirmed.") from None
+        yield
+
+
+# --- Slots -------------------------------------------------------------------------------------
+
+
+def other(slot):
+    return "b" if slot == "a" else "a"
+
+
+def running_slot():
+    with open(CMDLINE, encoding="utf-8") as f:
+        match = re.search(r"(?:^|\s)root=PARTLABEL=dash-root-([ab])(?:\s|$)", f.read())
+    if not match:
+        raise UpdateError("This system doesn't have the two-slot layout. Flash a current image once.")
+    return match.group(1)
+
+
+def device(name):
+    return os.path.realpath(os.path.join(PARTITIONS, f"dash-{name}"))
+
+
+@contextlib.contextmanager
+def mounted(dev, mode):
+    directory = tempfile.mkdtemp(prefix="dash-update-", dir="/run")
+    try:
+        run(["mount", "-t", "vfat", "-o", mode, dev, directory])
+        try:
+            yield directory
+        finally:
+            run(["umount", directory])
+    finally:
+        os.rmdir(directory)
+
+
+def run(command):
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise OSError(f"{' '.join(command)}: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+# Must match what export-image/prerun.sh writes
+def autoboot_text(slot):
+    return (
+        f"[all]\ntryboot_a_b=1\nboot_partition={BOOT_PARTITION[slot]}\n"
+        f"[tryboot]\nboot_partition={BOOT_PARTITION[other(slot)]}\n"
+    )
+
+
+def committed_slot():
+    with mounted(device("autoboot"), "ro") as directory:
+        with open(os.path.join(directory, "autoboot.txt"), encoding="utf-8") as f:
+            text = f.read()
+    for slot in BOOT_PARTITION:
+        if text == autoboot_text(slot):
+            return slot
+    raise UpdateError("autoboot.txt isn't as expected, so it isn't clear which slot boots.")
+
+
+def commit(slot):
+    """Make `slot` the one that boots. The text's length never changes and it's well under a
+    sector, so overwriting it in place is a single sector write: the old text or the new one,
+    even if the power goes."""
+    with mounted(device("autoboot"), "rw") as directory:
+        fd = os.open(os.path.join(directory, "autoboot.txt"), os.O_WRONLY)
+        try:
+            os.pwrite(fd, autoboot_text(slot).encode(), 0)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+# --- Install -----------------------------------------------------------------------------------
+
+
+def read_manifest(tar):
+    not_an_update = UpdateError("That isn't a dash update. It should be the .update file from an OS image build.")
+    try:
+        member = tar.next()
+        if member is None or member.name != "manifest.json" or member.size > 64 * 1024:
+            raise not_an_update
+        manifest = json.load(tar.extractfile(member))
+        compatible, fmt, version = manifest["compatible"], manifest["format"], manifest["version"]
+        images = {name: (manifest["images"][name]["size"], manifest["images"][name]["sha256"]) for name in ("boot", "root")}
+    except (tarfile.TarError, ValueError, KeyError, TypeError, AttributeError):
+        raise not_an_update from None
+    if compatible != COMPATIBLE:
+        raise UpdateError(f"That update is for {compatible}, not this dash.")
+    if fmt != 1:
+        raise UpdateError("That update needs a newer dash than this one. Flash it instead.")
+    return str(version), images
+
+
+def write_image(source, dev, size, sha256):
+    # O_EXCL: fails if it's mounted, so this can never be the running system
+    fd = os.open(dev, os.O_RDWR | os.O_EXCL | os.O_CLOEXEC)
+    try:
+        if size > os.lseek(fd, 0, os.SEEK_END):
+            raise UpdateError("That update is too big for this dash's partitions. Flash it instead.")
+        os.lseek(fd, 0, os.SEEK_SET)
+
+        digest = hashlib.sha256()
+        written = flushed = 0
+        while chunk := source.read(CHUNK):
+            if written + len(chunk) > size:
+                raise UpdateError("The update is damaged (an image is too long).")
+            digest.update(chunk)
+            view = memoryview(chunk)
+            while view:
+                view = view[os.write(fd, view) :]
+            written += len(chunk)
+            if written - flushed >= FLUSH_EVERY:
+                os.fdatasync(fd)
+                os.posix_fadvise(fd, 0, written, os.POSIX_FADV_DONTNEED)
+                flushed = written
+        if written != size or digest.hexdigest() != sha256:
+            raise UpdateError("The update is damaged (an image doesn't match its checksum).")
+        os.fsync(fd)
+
+        # Read back from the eMMC itself, rather than what's still in memory
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        os.lseek(fd, 0, os.SEEK_SET)
+        digest = hashlib.sha256()
+        left = size
+        while left > 0:
+            chunk = os.read(fd, min(CHUNK, left))
+            if not chunk:
+                break
+            digest.update(chunk)
+            left -= len(chunk)
+        if digest.hexdigest() != sha256:
+            raise UpdateError("The update didn't read back as it was written. The eMMC may be failing.")
+    finally:
+        os.close(fd)
+
+
+def select_slot(cmdline, slot):
+    """The image's kernel command line, for `slot`: it's built for slot A, and for a first boot
+    after flashing ("resize": grow /data, stage2-dash-hw/07-resize-data)."""
+    words = [word for word in cmdline.split() if word != "resize"]
+    roots = [i for i, word in enumerate(words) if word.startswith("root=")]
+    if len(roots) != 1 or not re.fullmatch(r"root=PARTLABEL=dash-root-[ab]", words[roots[0]]):
+        raise UpdateError("The update's boot partition isn't for the two-slot layout.")
+    words[roots[0]] = f"root=PARTLABEL=dash-root-{slot}"
+    return " ".join(words) + "\n"
+
+
+def install(stream):
+    with locked():
+        running = running_slot()
+        # On trial, the other slot is the one to go back to
+        if committed_slot() != running:
+            raise UpdateError("This version is still being confirmed. Try again in a couple of minutes.")
+        slot = other(running)
+
+        try:
+            tar = tarfile.open(fileobj=stream, mode="r|", bufsize=1024 * 1024)
+        except tarfile.TarError:
+            raise UpdateError("That isn't a dash update. It should be the .update file from an OS image build.") from None
+        version, images = read_manifest(tar)
+
+        write_state("installing", slot, version)
+        try:
+            devices = {name: device(f"{name}-{slot}") for name in images}
+            for name, (size, sha256) in images.items():
+                member = tar.next()
+                if member is None or member.name != f"{name}.img.gz":
+                    raise UpdateError("The update is damaged (an image is missing).")
+                with gzip.GzipFile(fileobj=tar.extractfile(member)) as source:
+                    write_image(source, devices[name], size, sha256)
+                log(f"wrote and checked {name} ({size} bytes) in slot {slot}")
+
+            with mounted(devices["boot"], "rw") as directory:
+                with open(os.path.join(directory, "cmdline.txt"), "r+", encoding="utf-8") as f:
+                    cmdline = select_slot(f.read(), slot)
+                    f.seek(0)
+                    f.write(cmdline)
+                    f.truncate()
+                    f.flush()
+                    os.fsync(f.fileno())
+        except Exception as e:
+            if isinstance(e, UpdateError):
+                message = str(e)
+            elif isinstance(e, (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile)):
+                message = "The upload was cut short, or the file is damaged."
+            else:
+                message = f"Couldn't write the update: {e}"
+            write_state("failed", slot, version, message)
+            raise UpdateError(message) from e
+
+        write_state("ready", slot, version)
+
+
+# --- Restart and confirm -----------------------------------------------------------------------
+
+
+def prepare_restart():
+    with locked():
+        state = read_state()
+        running = running_slot()
+        if state.get("state") not in ("ready", "reverted") or state.get("slot") != other(running):
+            raise UpdateError("There's no installed update to restart into.")
+        if committed_slot() != running:
+            raise UpdateError("This version is still being confirmed. Try again in a couple of minutes.")
+        write_state("trial", state["slot"], state.get("version"))
+
+
+def reboot(tryboot=False):
+    # "0 tryboot": partition 0 means autoboot.txt decides, by its [tryboot] section, this once
+    run(["reboot", "0 tryboot"] if tryboot else ["reboot"])
+
+
+def unit_run(unit):
+    """This run of `unit`, different after every restart, or None if it isn't up."""
+    out = run(["systemctl", "show", "-p", "ActiveState", "-p", "InvocationID", unit])
+    values = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    return values.get("InvocationID") if values.get("ActiveState") == "active" else None
+
+
+def page_answers():
+    try:
+        with urllib.request.urlopen(HEALTHY_URL, timeout=5) as response:
+            return response.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def watch_health():
+    """None once everything has stayed up for HEALTHY_SECONDS; otherwise what didn't."""
+    if not os.path.ismount(DATA):
+        return "/data isn't mounted"
+    started = time.monotonic()
+    healthy_since = None
+    previous = None
+    problem = "nothing started"
+    while time.monotonic() - started < GIVE_UP_SECONDS:
+        runs = {unit: unit_run(unit) for unit in HEALTHY_UNITS}
+        down = [unit for unit, this in runs.items() if this is None]
+        if down:
+            problem = f"{', '.join(down)} didn't stay up"
+        elif not page_answers():
+            down = ["web page"]
+            problem = "the web page didn't answer"
+        elif previous is not None and runs != previous:
+            problem = f"{', '.join(u for u in runs if runs[u] != previous.get(u))} kept restarting"
+
+        now = time.monotonic()
+        if down:
+            healthy_since = None
+        elif healthy_since is None or runs != previous:
+            healthy_since = now
+        elif now - healthy_since >= HEALTHY_SECONDS:
+            return None
+        previous = runs
+        time.sleep(2)
+    return problem
+
+
+def confirm():
+    with locked():
+        state = read_state()
+        name, slot, version = state.get("state"), state.get("slot"), state.get("version")
+        if name == "installing":
+            # Nothing can be installing: we have the lock
+            write_state("failed", slot, version, "The dash restarted or lost power while it was being installed.")
+            return
+        if name != "trial":
+            return
+
+        running = running_slot()
+        if running != slot:
+            write_state(
+                "reverted",
+                slot,
+                version,
+                "It didn't start, or the dash restarted or lost power before it had been up for a minute.",
+            )
+            return
+        if committed_slot() == running:
+            # The power went between the commit and recording it
+            write_state("confirmed", slot, version)
+            return
+
+        log(f"slot {slot} is on trial: watching it")
+        problem = watch_health()
+        if problem is None:
+            commit(slot)
+            write_state("confirmed", slot, version)
+            return
+        write_state("reverted", slot, version, f"Went back to the previous version: {problem}.")
+    reboot()
+
+
+# --- Commands ----------------------------------------------------------------------------------
+
+
+def status():
+    with open(BUILD_ID, encoding="utf-8") as f:
+        version = f.read().strip()
+    return {"version": version, "running": running_slot(), "committed": committed_slot(), "update": read_state()}
+
+
+def serve():
+    """One request: a line, "install" (the update follows, then end of file) or "restart". The
+    answer is a line of JSON: {"ok": true}, or {"ok": false, "error": "..."}."""
+    stdin = sys.stdin.buffer
+    request = stdin.readline(64).decode("ascii", "replace").strip()
+    error = None
+    try:
+        if request == "install":
+            install(stdin)
+        elif request == "restart":
+            prepare_restart()
+        else:
+            error = "Unknown request."
+    except UpdateError as e:
+        error = str(e)
+    except Exception as e:  # pylint: disable=broad-except
+        error = f"The update failed: {e}"
+    if error:
+        log(error)
+    # They may have hung up by now, and what was asked for still goes ahead
+    with contextlib.suppress(OSError):
+        os.write(sys.stdout.fileno(), (json.dumps({"ok": error is None, "error": error}) + "\n").encode())
+
+    if request == "restart" and error is None:
+        reboot(tryboot=True)
+        return
+
+    # Closing with part of the upload unread would reset the connection, maybe before the answer
+    # is read. They hang up once they have it; don't wait forever if not.
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
+    signal.alarm(30)
+    with contextlib.suppress(OSError):
+        while stdin.read(CHUNK):
+            pass
+
+
+def main(args):
+    command = args[0] if args else ""
+    if command == "status" and len(args) == 1:
+        print(json.dumps(status(), indent=2))
+    elif command == "install" and len(args) <= 2:
+        if len(args) == 1 or args[1] == "-":
+            install(sys.stdin.buffer)
+        else:
+            with open(args[1], "rb") as f:
+                install(f)
+        print('Installed. "dash-update restart" to try it.')
+    elif command == "restart" and len(args) == 1:
+        prepare_restart()
+        reboot(tryboot=True)
+    elif command == "confirm" and len(args) == 1:
+        confirm()
+    elif command == "serve" and len(args) == 1:
+        serve()
+    else:
+        print(__doc__.split("\n\nThere are", 1)[0], file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (UpdateError, OSError) as e:
+        log(e)
+        sys.exit(1)

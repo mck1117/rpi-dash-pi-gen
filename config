@@ -4,10 +4,11 @@ FIRST_USER_PASS='pi'
 DISABLE_FIRST_BOOT_USER_RENAME=1
 ENABLE_SSH=1
 STAGE_LIST="stage0 stage1 stage2 stage2-dash-hw stage3-dash-dev"
-# Partitions: boot (FAT), root (read-only ext4 under dash-init's overlay), data (/data).
-# Boot holds ~13MB (one kernel, no initramfs, no older Pis' firmware); 128MiB leaves room for
-# kernel updates, and A/B will need two. Root is a fixed 2GiB (the dev image is ~1.3GB). Data
-# starts small and grows to fill the eMMC on first boot.
+# Partitions: two slots (A/B updates), each a boot (FAT) and a root (read-only ext4 under
+# dash-init's overlay) of these sizes, and one data (/data). Boot holds ~13MB (one kernel, no
+# initramfs, no older Pis' firmware). Root is a fixed 2GiB (the dev image is ~1.3GB). Data starts
+# small and grows to fill the eMMC on first boot.
+# An update can't change these: a dash refuses one whose boot or root is bigger than it has.
 BOOT_SIZE_MB=128
 ROOT_SIZE_MB=2048
 DATA_SIZE_MB=256

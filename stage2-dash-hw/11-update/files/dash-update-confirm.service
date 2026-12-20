@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep or undo an update on trial
+# Written by every update; without one there's nothing to do
+ConditionPathExists=/data/update/state.json
+# Not ordered after the units it watches: it also has to give up on ones that never start
+
+[Service]
+# Not oneshot: that would hold up multi-user.target for the minute or more this takes
+Type=exec
+ExecStart=/usr/local/sbin/dash-update confirm
+Nice=10
+PrivateMounts=yes
+
+[Install]
+WantedBy=multi-user.target
