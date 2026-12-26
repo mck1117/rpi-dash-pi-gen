@@ -116,6 +116,9 @@ for arg in "$@"; do
 done
 
 systemctl daemon-reload
+# Make changed udev names (/dev/gps-internal, /dev/pps-gps) appear without a reboot
+udevadm control --reload
+udevadm trigger --subsystem-match=tty --subsystem-match=pps --settle
 echo ""
 echo "Done. Restart what changed (e.g. 'systemctl restart gpsd', which re-runs configure-gps first)"
 echo "or reboot. Boot config changes (config.txt) need a reboot."

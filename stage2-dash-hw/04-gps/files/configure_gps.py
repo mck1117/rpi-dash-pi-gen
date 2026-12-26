@@ -560,7 +560,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Configure the u-blox MAX-M10S (UBX output, GPS + Galileo + SBAS, rated "
                     "navigation rate). gpsd must be stopped.")
-    parser.add_argument("device", nargs="?", default="/dev/ttyAMA4")
+    parser.add_argument("device", nargs="?", default="/dev/gps-internal")
     args = parser.parse_args()
 
     # Under systemd stdout is a pipe, which Python block-buffers: the journal would get every

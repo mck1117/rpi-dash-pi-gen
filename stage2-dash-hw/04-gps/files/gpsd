@@ -6,7 +6,9 @@
 
 START_DAEMON="true"
 USBAUTO="false"
-DEVICES="/dev/ttyAMA4"
+# The internal receiver goes first: gpsd lists its devices in this order, and the dash uses the
+# first unless its config names another. /dev/gps-internal is from 90-gps-internal.rules.
+DEVICES="/dev/gps-internal"
 
 # -n  Don't wait for a client before reading the receiver, so gpsd feeds chrony time
 #     (SHM 0, and SHM 1 once PPS is wired) even when nothing is connected. This only

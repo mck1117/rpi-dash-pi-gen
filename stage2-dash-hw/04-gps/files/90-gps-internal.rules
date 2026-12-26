@@ -1,0 +1,7 @@
+# /dev/gps-internal: the GPS receiver on the dash's own board (u-blox MAX-M10S on uart4, from
+# "dtoverlay=uart4-pi5" in config.txt). Everything else uses this name, so this is the only place
+# that knows which UART it is.
+#
+# ttyAMA4 is uart4 whichever other UARTs are enabled: the number comes from the device tree's
+# serial4 alias, not from the order they're found in.
+SUBSYSTEM=="tty", KERNEL=="ttyAMA4", SYMLINK+="gps-internal"

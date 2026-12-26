@@ -31,8 +31,11 @@ missing on the car.
 
 This is the contract the dash software relies on:
 
-- **gpsd** on `localhost:2947`, serving the u-blox MAX-M10S on `/dev/ttyAMA4`, configured for
-  UBX output at its rated navigation rate before every gpsd start. Fixes include GPS time.
+- **gpsd** on `localhost:2947`, serving the u-blox MAX-M10S, configured for UBX output at its rated
+  navigation rate before every gpsd start. Fixes include GPS time. The receiver is
+  `/dev/gps-internal` (a udev name for its UART), and it's the first device in
+  `/etc/default/gpsd`: the dash uses gpsd's first device unless its config names another, so any
+  receiver added goes after it.
 - **System time** synced by chrony: NTP when the modem has a connection, GPS message time from
   gpsd without one (PPS once enabled), and the battery-backed RTC from boot when a cell is fitted.
   Without a cell, boot starts from the last time saved (every 5 minutes), so until chrony syncs
@@ -146,7 +149,7 @@ neither root nor a Pi: `python3 stage2-dash-hw/11-update/test/test_dash_update.p
 | `stage2-dash-hw/01-disable-gbe` | Gigabit-Ethernet-disabling overlay |
 | `stage2-dash-hw/02-serial-gadget-tty` | Console on the USB serial gadget |
 | `stage2-dash-hw/03-start-can-device` | `can0` network config and hotplug rule, `slcan.service`, and `init_stm32.sh` (manual tool: check or flash the STM32 CAN bridge) |
-| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/pps-gps` udev rule, and the one-time high-performance tool |
+| `stage2-dash-hw/04-gps` | Receiver configuration (`configure_gps.py` + unit + gpsd drop-in), gpsd options, chrony's GPS and PPS sources, the `/dev/gps-internal` and `/dev/pps-gps` udev rules, and the one-time high-performance tool |
 | `stage2-dash-hw/05-display` | udev rule pointing `/dev/dri/by-path/platform-gpu-card` (the DRM device raylib opens first) at the DSI panel's controller instead of vc4; `dash-display-init` + `dash-display.service`, which identify the panel and load its overlay at runtime (config.txt has none) |
 | `stage2-dash-hw/06-save-clock` | Timer saving the system time every 5 minutes, for systemd to start the next boot from when the RTC has no cell |
 | `stage2-dash-hw/07-resize-data` | Grows the data partition and filesystem to fill the eMMC on first boot |

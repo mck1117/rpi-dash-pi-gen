@@ -1,6 +1,6 @@
 #!/bin/bash -e
 
-# The GPS receiver (u-blox MAX-M10S on /dev/ttyAMA4) and system time from it.
+# The GPS receiver (u-blox MAX-M10S, /dev/gps-internal) and system time from it.
 #
 #   configure_gps.py              Configures the receiver before every gpsd start (UBX output,
 #                                 GPS + Galileo + SBAS, rated nav rate), in a few seconds. The
@@ -17,6 +17,8 @@
 #                                 (passive: never reconfigure the receiver itself).
 #   gps.conf                      /etc/chrony/conf.d/gps.conf: GPS message time and PPS as
 #                                 chrony sources.
+#   90-gps-internal.rules         udev: /dev/gps-internal, the name everything here uses for the
+#                                 receiver's serial port.
 #   90-pps-gps.rules              udev: /dev/pps-gps, a stable name for the timepulse's PPS
 #                                 device (needs "dtoverlay=pps-gpio,gpiopin=26" in config.txt).
 #
@@ -38,6 +40,7 @@ install -m 644 files/gpsd "${ROOTFS_DIR}/etc/default/gpsd"
 install -m 755 -d "${ROOTFS_DIR}/etc/chrony/conf.d"
 install -m 644 files/gps.conf "${ROOTFS_DIR}/etc/chrony/conf.d/"
 
+install -m 644 files/90-gps-internal.rules "${ROOTFS_DIR}/etc/udev/rules.d/"
 install -m 644 files/90-pps-gps.rules "${ROOTFS_DIR}/etc/udev/rules.d/"
 
 on_chroot << EOF

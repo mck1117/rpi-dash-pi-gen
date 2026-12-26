@@ -28,7 +28,7 @@ would only waste OTP space).
 
 gpsd must be stopped first (it holds the port):
     sudo systemctl stop gpsd gpsd.socket
-    gps_enable_high_performance.py [--device /dev/ttyAMA4] [--write]   (installed in /usr/local/sbin)
+    gps_enable_high_performance.py [--device /dev/gps-internal] [--write]   (installed in /usr/local/sbin)
     sudo systemctl start gpsd gpsd.socket   # configure-gps.service runs first and will
                                             # find the higher rate by itself
 
@@ -139,7 +139,7 @@ def describe(ver) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Enable u-blox M10 high performance navigation rate (permanent OTP write).")
-    parser.add_argument("--device", default="/dev/ttyAMA4")
+    parser.add_argument("--device", default="/dev/gps-internal")
     parser.add_argument("--write", action="store_true",
                         help="actually write OTP (otherwise only checks and reports)")
     parser.add_argument("--no-reset", action="store_true",
